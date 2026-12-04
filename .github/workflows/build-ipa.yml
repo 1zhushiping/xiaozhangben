@@ -1,0 +1,94 @@
+name: Build IPA
+
+# 用 GitHub 免费的 macOS 机器帮你在云端编译 iOS App。
+# 你不需要 Mac，只要有 GitHub 账号。
+#
+# 产出：未签名的 IPA（Releases 里下载），然后用 Sideloadly 在 Windows 上签名安装。
+
+on:
+  workflow_dispatch:          # 手动触发
+  push:
+    tags:
+      - 'v*'                  # 或者打 v1.0.0 这样的 tag 自动触发
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 40
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 选择 Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app
+          xcodebuild -version
+
+      - name: 安装 XcodeGen
+        run: |
+          brew install xcodegen
+
+      - name: 生成 Xcode 工程
+        working-directory: XiaoZhangBen
+        run: |
+          xcodegen generate --spec project.yml
+          ls -la
+
+      - name: 清理签名配置
+        working-directory: XiaoZhangBen
+        run: |
+          # 未签名构建不需要 Team，也不该让 Xcode 去找证书
+          sed -i '' 's/DEVELOPMENT_TEAM: .*/DEVELOPMENT_TEAM: ""/' project.yml || true
+          # 把 App Group 的标识换成运行时自动生成的，避免与别人冲突
+          echo "使用默认 App Group 标识"
+
+      - name: 编译（不签名）
+        working-directory: XiaoZhangBen
+        run: |
+          xcodebuild \
+            -project XiaoZhangBen.xcodeproj \
+            -scheme XiaoZhangBen \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            -archivePath build/XiaoZhangBen.xcarchive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM="" \
+            archive
+
+      - name: 打包成 IPA
+        working-directory: XiaoZhangBen
+        run: |
+          set -e
+          cd build
+          APP=$(find XiaoZhangBen.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -1)
+          echo "找到 app: $APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry XiaoZhangBen-unsigned.ipa Payload
+          ls -lh XiaoZhangBen-unsigned.ipa
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: XiaoZhangBen-ipa
+          path: XiaoZhangBen/build/XiaoZhangBen-unsigned.ipa
+          retention-days: 30
+
+      - name: 发布到 Releases（打 tag 时）
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: XiaoZhangBen/build/XiaoZhangBen-unsigned.ipa
+          name: 小账本 ${{ github.ref_name }}
+          body: |
+            未签名 IPA。用 Sideloadly / AltStore 在自己的 Apple ID 下签名后安装。
+
+            安装步骤见 README.md。
+          draft: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

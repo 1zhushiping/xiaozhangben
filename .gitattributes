@@ -1,0 +1,25 @@
+# 统一换行符，避免 Windows 上的 CRLF 把 macOS/Linux 上的脚本搞坏
+* text=auto eol=lf
+
+# Swift / YAML / JS / HTML 一律 LF
+*.swift   text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+*.js      text eol=lf
+*.html    text eol=lf
+*.css     text eol=lf
+*.json    text eol=lf
+*.md      text eol=lf
+*.plist   text eol=lf
+*.entitlements text eol=lf
+
+# Windows 批处理保持 CRLF，否则 cmd 会出错
+*.bat     text eol=crlf
+*.cmd     text eol=crlf
+
+# 图片按二进制处理
+*.png     binary
+*.jpg     binary
+*.jpeg    binary
+*.ico     binary
+*.pdf     binary

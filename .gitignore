@@ -1,0 +1,34 @@
+# 系统文件
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+*.xcworkspace/xcuserdata/
+xcuserdata/
+*.xcodeproj/xcuserdata/
+*.hmap
+*.ipa
+*.dSYM.zip
+
+# 编译产物
+XiaoZhangBen/build/
+
+# Node
+node_modules/
+_serve.js
+
+# 临时测试文件
+_test*.txt
+_t*.html
+tmp_*.html
+*_shot.png
+shot*.png
+final*.png
+
+# Python
+__pycache__/
+*.pyc
