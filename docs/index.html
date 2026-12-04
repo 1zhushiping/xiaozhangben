@@ -9,7 +9,12 @@
 <meta name="apple-mobile-web-app-title" content="小账本">
 <meta name="theme-color" content="#F7F0E1">
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="icon-192.png">
+<!-- iOS 主屏幕图标：180 是 iPhone 实际渲染尺寸，必须是不带透明、不留绿边的正方形，
+     系统会自己切圆角，所以素材本身不能预先切角，否则会出现双层圆角 -->
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="apple-touch-icon" sizes="192x192" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   :root{
