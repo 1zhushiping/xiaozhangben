@@ -1,0 +1,348 @@
+#!/usr/bin/env node
+/**
+ * 小账本 · 一键同步到手机
+ *
+ * 做三件事：
+ *   1. 检查要同步的文件
+ *   2. app.js 改了但 sw.js 的 VERSION 没改 → 自动把版本号加一（否则手机读到旧缓存）
+ *   3. commit + push，等 Pages 构建完成并验证线上
+ *
+ * 用法：
+ *   node sync.js              同步并推送
+ *   node sync.js -m "说明"    自定义提交信息
+ *   node sync.js --dry        只看会做什么，不真推
+ *   node sync.js --keep       不改动 VERSION
+ *   node sync.js --check      只检查线上状态，不推送
+ */
+
+'use strict';
+
+const { execSync, spawnSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const ROOT = __dirname;
+const DOCS = path.join(ROOT, 'docs');
+const APP_JS = path.join(DOCS, 'app.js');
+const SW_JS = path.join(DOCS, 'sw.js');
+
+const REPO = 'xiaozhangben';
+const OWNER = '1zhushiping';
+const SITE = `https://${OWNER}.github.io/${REPO}/`;
+
+/* ---------- 终端颜色 ---------- */
+const useColor = process.stdout.isTTY && !process.env.NO_COLOR;
+const C = {
+  reset: useColor ? '\x1b[0m' : '',
+  dim:   useColor ? '\x1b[2m' : '',
+  red:   useColor ? '\x1b[31m' : '',
+  green: useColor ? '\x1b[32m' : '',
+  yellow:useColor ? '\x1b[33m' : '',
+  blue:  useColor ? '\x1b[36m' : '',
+  bold:  useColor ? '\x1b[1m' : '',
+};
+const say  = (s = '') => console.log(s);
+const ok   = (s) => console.log(C.green + '  ✓ ' + C.reset + s);
+const warn = (s) => console.log(C.yellow + '  ! ' + C.reset + s);
+const bad  = (s) => console.log(C.red + '  ✗ ' + C.reset + s);
+const step = (n, s) => console.log('\n' + C.bold + C.blue + `[${n}] ` + C.reset + C.bold + s + C.reset);
+
+/* ---------- 参数 ---------- */
+const argv = process.argv.slice(2);
+let commitMsg = '';
+let dry = false;
+let keepVersion = false;
+let checkOnly = false;
+
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a === '-m' || a === '--message') { commitMsg = argv[++i] || ''; }
+  else if (a === '--dry') dry = true;
+  else if (a === '--keep') keepVersion = true;
+  else if (a === '--check') checkOnly = true;
+  else if (a === '-h' || a === '--help') {
+    say('用法：node sync.js [-m "提交说明"] [--dry] [--keep] [--check]');
+    process.exit(0);
+  }
+}
+
+/* ---------- git 工具 ---------- */
+function git(args, opts = {}) {
+  const r = spawnSync('git', args, {
+    cwd: ROOT,
+    encoding: 'utf8',
+    stdio: opts.quiet ? 'pipe' : 'inherit',
+    env: process.env,
+  });
+  if (opts.throwOnError && r.status !== 0) {
+    throw new Error(`git ${args.join(' ')} 失败（exit ${r.status}）`);
+  }
+  return r;
+}
+function gitOut(args) {
+  const r = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' });
+  // 注意：不能 trim() 整段，porcelain 输出的状态码前可能有空格，
+  // trim 会把行首空格吃掉，导致后续切片错位。
+  return (r.stdout || '').replace(/\s+$/, '');
+}
+
+/* ---------- 找系统代理（这台机器的关键问题） ---------- */
+function detectProxy() {
+  // 1) git 已配置的代理优先
+  const g = gitOut(['config', '--global', '--get', 'http.proxy']);
+  if (g && /^https?:\/\//.test(g)) return { url: g, from: 'git config' };
+
+  // 2) Windows 注册表的系统代理
+  if (os.platform() === 'win32') {
+    try {
+      const out = execSync(
+        'reg query "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings" /v ProxyServer',
+        { encoding: 'utf8', stdio: 'pipe' }
+      );
+      const m = out.match(/ProxyServer\s+REG_SZ\s+(.+)/);
+      if (m) {
+        let v = m[1].trim();
+        if (!/^[a-z]+:\/\//i.test(v)) v = 'http://' + v;
+        return { url: v, from: 'Windows 系统代理' };
+      }
+    } catch (_) { /* 忽略，往下走 */ }
+  }
+
+  // 3) 环境变量
+  const env = process.env.https_proxy || process.env.HTTPS_PROXY ||
+              process.env.http_proxy || process.env.HTTP_PROXY;
+  if (env && !/127\.0\.0\.1:51346/.test(env)) {
+    return { url: env, from: '环境变量' };
+  }
+
+  return null;
+}
+
+/* ---------- 检查线上是否可用 ---------- */
+function probe(url, proxyUrl) {
+  // Windows 下 /dev/null 不可用，curl 会报 "client returned ERROR on write"
+  const nullDev = os.platform() === 'win32' ? 'NUL' : '/dev/null';
+  const args = [
+    '-sS',
+    '-o', nullDev,
+    '-w', '%{http_code}',
+    '--max-time', '25',
+    '-L',
+  ];
+  if (proxyUrl) {
+    args.push('-x', proxyUrl);
+  }
+
+  const r = spawnSync('curl', args.concat([url]), {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 30000,
+  });
+
+  const code = parseInt((r.stdout || '').trim(), 10);
+  if (!isNaN(code) && code > 0) return { code, ok: true };
+
+  const err = (r.stderr || '').toString().trim().slice(0, 140);
+  return { code: 0, ok: false, err };
+}
+
+/* ---------- 主流程 ---------- */
+async function main() {
+  say('');
+  say(C.bold + '  ================================================' + C.reset);
+  say(C.bold + '    小账本 · 同步到手机' + C.reset);
+  say(C.bold + '  ================================================' + C.reset);
+
+  /* --- 检查项目结构 --- */
+  step(1, '检查项目');
+  if (!fs.existsSync(DOCS)) {
+    bad('找不到 docs 目录，这个脚本要放在项目根目录');
+    process.exit(1);
+  }
+  const required = ['index.html', 'app.js', 'sw.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
+  const missing = required.filter(f => !fs.existsSync(path.join(DOCS, f)));
+  if (missing.length) {
+    bad('docs 里缺文件：' + missing.join(', '));
+    process.exit(1);
+  }
+  ok(`docs 里 ${required.length} 个文件齐全`);
+
+  /* --- 代理 --- */
+  const proxy = detectProxy();
+  if (proxy) {
+    ok(`代理：${proxy.url}（来源：${proxy.from}）`);
+  } else {
+    warn('没找到可用代理。如果推送失败，检查你的代理软件是否在运行');
+  }
+
+  /* --- VERSION 自动递增 --- */
+  step(2, '检查缓存版本');
+  if (keepVersion) {
+    warn('--keep 已指定，跳过版本检查');
+  } else {
+    const appChanged = gitOut(['status', '--porcelain', '--', 'docs/app.js']) !== '';
+    const swContent = fs.readFileSync(SW_JS, 'utf8');
+    const m = swContent.match(/const VERSION = ['"]([^'"]+)['"]/);
+
+    if (!m) {
+      warn('sw.js 里没找到 VERSION 常量，跳过自动递增');
+    } else if (appChanged) {
+      const oldVer = m[1];
+      const vm = oldVer.match(/^(.*?)(\d+)$/);
+      const newVer = vm ? vm[1] + (parseInt(vm[2], 10) + 1) : oldVer + '-1';
+      fs.writeFileSync(SW_JS, swContent.replace(m[0], `const VERSION = '${newVer}'`), 'utf8');
+      ok(`app.js 有改动，缓存版本 ${oldVer} → ${newVer}（防止手机读到旧代码）`);
+    } else {
+      ok(`app.js 未改动，缓存版本保持 ${m[1]}`);
+    }
+  }
+
+  /* --- 改动清单 --- */
+  step(3, '改动清单');
+  const status = gitOut(['status', '--porcelain']);
+  if (!status) {
+    say(C.dim + '  没有文件改动' + C.reset);
+    if (!checkOnly) {
+      say('  去看看线上是不是正常的：' + C.blue + SITE + C.reset);
+    }
+  } else {
+    status.split('\n').filter(Boolean).slice(0, 25).forEach(line => {
+      // porcelain 格式："XY path"，XY 是两位状态，第 3 位是空格
+      // 例如 " M docs/app.js"（工作区改动）、"M  docs/app.js"（已暂存）
+      const xy = line.slice(0, 2);
+      const file = line.slice(3);
+      const x = xy[0];  // 暂存区状态
+      const y = xy[1];  // 工作区状态
+
+      let label;
+      if (xy === '??') label = '+ 新文件';
+      else if (x === 'A' || y === 'A') label = 'A 新增';
+      else if (x === 'D' || y === 'D') label = 'D 删除';
+      else if (x === 'R' || y === 'R') label = 'R 重命名';
+      else if (x === 'M' || y === 'M') label = 'M 修改';
+      else label = xy + ' 变更';
+
+      say(`  ${label.padEnd(12)} ${file}`);
+    });
+    const total = status.split('\n').filter(Boolean).length;
+    if (total > 25) say(C.dim + `  …还有 ${total - 25} 个` + C.reset);
+  }
+
+  if (checkOnly) {
+    step(4, '线上状态');
+    const r = probe(SITE, proxy && proxy.url);
+    if (r.code === 200) ok(`线上可访问（200）：${SITE}`);
+    else bad(`线上异常（${r.code}）${r.err ? '：' + r.err : ''}`);
+    say('');
+    process.exit(0);
+  }
+
+  if (!status) {
+    // 没有改动，直接检查线上
+    step(4, '线上状态');
+    const r = probe(SITE, proxy && proxy.url);
+    if (r.code === 200) ok(`线上正常（200）`);
+    else bad(`线上异常（${r.code}）`);
+    say('');
+    process.exit(r.code === 200 ? 0 : 1);
+  }
+
+  /* --- 提交与推送 --- */
+  step(4, '提交');
+  const msg = commitMsg || `更新 ${new Date().toLocaleString('zh-CN', { hour12: false })}`;
+  if (dry) {
+    warn(`--dry：将提交「${msg}」，但不真正执行`);
+    say('');
+    process.exit(0);
+  }
+
+  git(['add', '-A'], { throwOnError: true });
+  const commit = git(['commit', '-m', msg], { quiet: true });
+  if (commit.status !== 0) {
+    const out = (commit.stdout || '') + (commit.stderr || '');
+    if (/nothing to commit/i.test(out)) {
+      ok('没有新内容可提交');
+    } else {
+      bad('提交失败：' + out.trim().split('\n').slice(-3).join(' '));
+      process.exit(1);
+    }
+  } else {
+    ok('已提交');
+  }
+
+  step(5, '推送');
+  if (proxy && !gitOut(['config', '--global', '--get', 'http.proxy'])) {
+    git(['config', '--global', 'http.proxy', proxy.url]);
+    git(['config', '--global', 'https.proxy', proxy.url]);
+  }
+  const push = git(['push', 'origin', 'main'], { quiet: true });
+  if (push.status !== 0) {
+    bad('推送失败');
+    const out = (push.stdout || '') + (push.stderr || '');
+    say(C.dim + out.trim().split('\n').slice(-6).join('\n') + C.reset);
+    say('');
+    say('  常见原因：');
+    say('    · 代理没开（' + (proxy ? proxy.url : '未检测到') + '）');
+    say('    · 凭据过期，重新 git push 一次并登录');
+    say('');
+    process.exit(1);
+  }
+  ok('已推送到 GitHub');
+
+  /* --- 等构建 --- */
+  step(6, '等 Pages 构建');
+  let built = false;
+  for (let i = 1; i <= 8; i++) {
+    await sleep(6000);
+    const r = probe(SITE + 'index.html', proxy && proxy.url);
+    process.stdout.write(C.dim + `  第 ${i} 次检查… ` + C.reset);
+    if (r.code === 200) {
+      say(C.green + '可以访问' + C.reset);
+      built = true;
+      break;
+    }
+    say(C.dim + `未就绪（${r.code}）` + C.reset);
+  }
+
+  /* --- 最终验证 --- */
+  step(7, '验证线上');
+  const targets = [
+    ['首页', SITE],
+    ['app.js', SITE + 'app.js'],
+    ['sw.js', SITE + 'sw.js'],
+    ['manifest', SITE + 'manifest.json'],
+    ['图标', SITE + 'icon-192.png'],
+  ];
+  let allOk = true;
+  for (const [name, url] of targets) {
+    const r = probe(url, proxy && proxy.url);
+    if (r.code === 200) ok(`${name.padEnd(10)} 200`);
+    else { bad(`${name.padEnd(10)} ${r.code}`); allOk = false; }
+  }
+
+  say('');
+  say(C.bold + '  ================================================' + C.reset);
+  if (allOk || built) {
+    say(C.bold + C.green + '    同步完成' + C.reset);
+  } else {
+    say(C.bold + C.yellow + '    已推送，但线上还没就绪' + C.reset);
+    say('    再等 1~2 分钟，或运行：node sync.js --check');
+  }
+  say(C.bold + '  ================================================' + C.reset);
+  say('');
+  say('  手机地址：' + C.blue + C.bold + SITE + C.reset);
+  say(C.dim + '  改了 app.js 的话，手机上要关掉重开一次（或等后台刷新）才会用新版本' + C.reset);
+  say('');
+}
+
+function sleep(ms) {
+  return new Promise(res => setTimeout(res, ms));
+}
+
+main().catch(e => {
+  console.log('');
+  bad(e.message);
+  console.log('');
+  process.exit(1);
+});
