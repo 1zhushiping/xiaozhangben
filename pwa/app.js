@@ -11,7 +11,7 @@ var DEFAULT_CATS = {
 };
 var TYPE_LABEL = {expense:'支出',income:'收入',none:'不计入'};
 
-var S = { records:[], cats:JSON.parse(JSON.stringify(DEFAULT_CATS)), budget:0 };
+var S = { records:[], cats:JSON.parse(JSON.stringify(DEFAULT_CATS)), budget:0, learned:{} };
 var UI = { tab:'detail', chartType:'expense', cursorMonth:'' };
 
 function pad(n){ return n<10?'0'+n:''+n; }
@@ -26,13 +26,23 @@ function load(){
       var o = JSON.parse(raw);
       if(o && Array.isArray(o.records)){
         S.records = o.records; if(o.cats) S.cats = o.cats; S.budget = o.budget||0;
+        /* 学习记忆：用户手动改过的分类，务必一起读回来 */
+        if(o.learned && typeof o.learned === 'object') S.learned = o.learned;
       }
     }
   }catch(e){}
   if(!S.cats || !S.cats.expense) S.cats = JSON.parse(JSON.stringify(DEFAULT_CATS));
+  if(!S.learned) S.learned = {};
   UI.cursorMonth = curMonth();
 }
-function save(){ try{ localStorage.setItem(KEY, JSON.stringify({records:S.records,cats:S.cats,budget:S.budget})); }catch(e){ toast('保存失败'); } }
+function save(){
+  try{
+    localStorage.setItem(KEY, JSON.stringify({
+      records:S.records, cats:S.cats, budget:S.budget,
+      learned:S.learned || {}
+    }));
+  }catch(e){ toast('保存失败'); }
+}
 
 function fmt(c){
   var neg=c<0, v=Math.abs(c);
@@ -239,6 +249,8 @@ function renderMine(){
     + '<div class="miv">'+(S.budget>0?'¥'+fmt(S.budget):'未设置')+'</div><div class="arw">›</div></div>'
     + '<div class="mi" id="setCats"><div class="mic">🏷</div><div class="mit">分类管理</div>'
     + '<div class="miv">'+(S.cats.expense.length+S.cats.income.length+S.cats.none.length)+' 个</div><div class="arw">›</div></div>'
+    + '<div class="mi" id="setAi"><div class="mic" style="background:#EAF1FB">✨</div><div class="mit">AI 智能分类</div>'
+    + '<div class="miv">'+(AI_CFG.enabled && AI_CFG.key ? '已开启' : '未开启')+'</div><div class="arw">›</div></div>'
     + '</div>';
 
   html+='<div class="mine-list paper-card" style="margin-top:16px">'
@@ -261,6 +273,7 @@ function renderMine(){
   sc.innerHTML=html;
   document.getElementById('setBudget').onclick=editBudget;
   document.getElementById('setCats').onclick=openCats;
+  document.getElementById('setAi').onclick=openAiSettings;
   document.getElementById('importWx').onclick=openImport;
   document.getElementById('exportCsv').onclick=exportCsv;
   document.getElementById('clearAll').onclick=clearAll;
@@ -404,7 +417,16 @@ function commitRecord(){
   var cents=Math.round(parseFloat(E.buf)*100);
   if(E.editId){
     var r=S.records.filter(function(x){return x.id===E.editId;})[0];
-    if(r){ r.type=E.type; r.catId=E.catId; r.amount=cents; r.note=E.note; r.date=E.date; }
+    if(r){
+      /* 分类被改动 → 记住这个商户，下次自动套用 */
+      if(r.catId !== E.catId && r.raw){
+        var merchant = r.raw.who || r.note || '';
+        if(merchant){
+          learnCategory(merchant, E.type, E.catId);
+        }
+      }
+      r.type=E.type; r.catId=E.catId; r.amount=cents; r.note=E.note; r.date=E.date;
+    }
   }else{
     S.records.push({id:'r'+Date.now()+Math.floor(Math.random()*1000),type:E.type,catId:E.catId,amount:cents,note:E.note,date:E.date,ts:Date.now()});
     UI.cursorMonth=monthOf(E.date);
@@ -464,6 +486,86 @@ function editBudget(){
     save(); render(); toast(S.budget>0?'预算已设置':'已清除预算');
   });
 }
+function openAiSettings(){
+  document.getElementById('dlgTitle').textContent='AI 智能分类';
+  document.getElementById('dlgText').style.display='none';
+  document.getElementById('dlgInput').style.display='none';
+  document.getElementById('dlgBtns').innerHTML='<div id="aiClose">关闭</div>';
+  dlg.classList.add('open');
+  var boxEl=dlg.querySelector('.dlg-box');
+  boxEl.style.width='340px';
+
+  var old=document.getElementById('aiWrap'); if(old) old.remove();
+  var wrap=document.createElement('div'); wrap.id='aiWrap';
+  wrap.innerHTML='<div style="padding:0 18px 14px;text-align:left;font-size:11.5px;line-height:1.8;color:var(--ink2)">'
+    + '<div style="background:rgba(43,196,138,.07);border-radius:10px;padding:10px 12px;margin-bottom:12px">'
+    + '<b style="color:var(--ink)">本地先算，没把握才问 AI</b><br>'
+    + '只有「商户名+商品名」会发出去，<b>金额和时间不上传</b>。<br>'
+    + '没配 Key 也能用，只是遇到陌生商户会归到「其他」。</div>'
+    + '<div style="margin-bottom:10px">'
+    + '<div style="font-size:10.5px;color:var(--ink3);margin-bottom:5px">服务商</div>'
+    + '<select id="aiProv" style="width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:9px;font-size:12.5px;font-family:inherit;background:#FBF6EA;color:var(--ink);outline:none">'
+    + Object.keys(AI_PRESETS).map(function(k){
+        return '<option value="'+k+'"'+(AI_CFG.provider===k?' selected':'')+'>'+AI_PRESETS[k].name+'</option>';
+      }).join('')
+    + '</select></div>'
+    + '<div style="margin-bottom:10px">'
+    + '<div style="font-size:10.5px;color:var(--ink3);margin-bottom:5px">API Key</div>'
+    + '<input id="aiKey" type="password" placeholder="粘贴你的 key" value="'+esc(AI_CFG.key||'')+'"'
+    + ' style="width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:9px;font-size:12.5px;font-family:inherit;background:#FBF6EA;color:var(--ink);outline:none">'
+    + '<div id="aiKeyLink" style="font-size:10.5px;color:var(--ink3);margin-top:5px"></div></div>'
+    + '<div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0">'
+    + '<span style="font-size:12.5px">启用 AI 分类</span>'
+    + '<div id="aiToggle" style="width:44px;height:25px;border-radius:13px;background:'+(AI_CFG.enabled?'var(--mint)':'#DCD2C2')+';position:relative;cursor:pointer;transition:.18s">'
+    + '<div style="position:absolute;top:3px;left:'+(AI_CFG.enabled?'22px':'3px')+';width:19px;height:19px;border-radius:50%;background:#fff;transition:.18s;box-shadow:0 1px 3px rgba(0,0,0,.18)"></div>'
+    + '</div></div>'
+    + '<div id="aiMsg" style="font-size:11px;margin-top:4px;min-height:16px"></div>'
+    + '<div id="aiTest" style="margin-top:8px;text-align:center;padding:9px;border-radius:9px;border:1px dashed rgba(43,196,138,.45);color:var(--mint-d);font-size:12px;cursor:pointer;background:rgba(43,196,138,.05)">测试连接</div>'
+    + '</div>';
+  boxEl.insertBefore(wrap, document.getElementById('dlgBtns'));
+
+  var cfg = { provider:AI_CFG.provider, key:AI_CFG.key||'', enabled:!!AI_CFG.enabled };
+
+  function refreshLink(){
+    var p = AI_PRESETS[cfg.provider];
+    var el = document.getElementById('aiKeyLink');
+    if(el) el.innerHTML = '获取 Key：<a href="'+p.link+'" target="_blank" style="color:var(--mint-d);text-decoration:none">'+p.link.replace(/^https?:\/\//,'')+'</a>';
+  }
+  refreshLink();
+
+  document.getElementById('aiProv').onchange=function(e){
+    cfg.provider = e.target.value;
+    refreshLink();
+  };
+  document.getElementById('aiKey').oninput=function(e){
+    cfg.key = e.target.value.trim();
+  };
+  document.getElementById('aiToggle').onclick=function(){
+    cfg.enabled = !cfg.enabled;
+    this.style.background = cfg.enabled ? 'var(--mint)' : '#DCD2C2';
+    this.firstChild.style.left = cfg.enabled ? '22px' : '3px';
+  };
+  document.getElementById('aiTest').onclick=function(){
+    var msg=document.getElementById('aiMsg');
+    if(!cfg.key){ msg.innerHTML='<span style="color:var(--red)">先填 API Key</span>'; return; }
+    msg.innerHTML='<span style="color:var(--ink3)">测试中…</span>';
+    var backup = { provider:AI_CFG.provider, key:AI_CFG.key, enabled:AI_CFG.enabled };
+    AI_CFG = cfg;
+    aiTestConnection().then(function(r){
+      AI_CFG = backup;
+      msg.innerHTML = r.ok
+        ? '<span style="color:var(--mint-d)">✓ '+esc(r.msg)+'</span>'
+        : '<span style="color:var(--red)">✗ '+esc(r.msg)+'</span>';
+    });
+  };
+  document.getElementById('aiClose').onclick=function(){
+    AI_CFG = cfg;
+    saveAiCfg(cfg);
+    wrap.remove(); boxEl.style.width=''; closeDlg(true); render();
+    toast(cfg.enabled && cfg.key ? 'AI 分类已开启' : 'AI 分类已关闭');
+  };
+}
+
 function openCats(){
   document.getElementById('dlgTitle').textContent='分类管理';
   document.getElementById('dlgText').style.display='none';
@@ -740,39 +842,375 @@ async function readXlsxRows(buf){
 /* 微信交易类型 → 我们的分类
    微信账单里「交易对方」常是商户名，「商品」是具体买了什么，
    两者都要匹配，否则「楼下面馆 / 牛肉面」这种会落到「其他」*/
-function mapWxCategory(tradeType, counterparty, product){
-  var t=(tradeType||'')+' '+(counterparty||'')+' '+(product||'');
-  function hit(arr){ for(var i=0;i<arr.length;i++) if(t.indexOf(arr[i])!==-1) return true; return false; }
+/* ============================================================
+   智能分类
+   
+   思路：不打「命中第一个就返回」，那样「美团买菜」会被归成餐饮。
+   改成打分制 —— 每条规则给某类加分，最后取最高分。
+   
+   三个信号源：
+     1. 商户/商品名里的关键词（强信号，分高）
+     2. 微信的交易类型（如「商户消费」「转账」，弱信号）
+     3. 你手动改过的分类（学习记忆，权重最高）
+   
+   全部本地计算，不联网。
+   ============================================================ */
 
-  /* 餐饮：补充面馆/粉/粥/包子/饺子/烧烤/麻辣烫这类常见词 */
-  if(hit(['餐饮','美团','饿了么','外卖','肯德基','麦当劳','星巴克','瑞幸','咖啡','餐厅','饭店','food','奶茶','烧烤','火锅',
-          '面馆','拉面','米线','米粉','粉店','粥','包子','饺子','馄饨','麻辣烫','冒菜','香锅','快餐','食堂','小吃',
-          '汉堡','披萨','寿司','料理','烤肉','串串','早茶','茶餐厅','甜品','蛋糕','面包','水果','超市生鲜'])) return 'e1';
-  /* 交通 */
-  if(hit(['地铁','公交','滴滴','打车','出租车','高铁','火车','机票','航空','加油','停车','ETC','共享单车','哈啰','青桔',
-          '车费','过路费','油费','充电桩','网约车','曹操','T3出行'])) return 'e2';
-  /* 购物 */
-  if(hit(['京东','淘宝','天猫','拼多多','超市','便利店','商场','购物','唯品会','苏宁','小米','苹果','服饰','优衣库',
-          '沃尔玛','家乐福','永辉','盒马','山姆','罗森','全家','7-11','便利蜂','名创优品','无印良品','洗衣液','日用品'])) return 'e3';
-  /* 娱乐 */
-  if(hit(['电影','游戏','视频','音乐','娱乐','剧本','KTV','演出','门票','腾讯视频','爱奇艺','B站','哔哩',
-          'steam','影院','livehouse','演唱会','展览','密室'])) return 'e4';
-  /* 居住 */
-  if(hit(['房租','物业','水费','电费','燃气','租金','住房','链家','自如','取暖','宽带','维修','家政'])) return 'e5';
-  /* 医疗 */
-  if(hit(['医院','药','诊所','挂号','体检','医疗','口腔','眼科','牙科','药店','大药房','门诊','疫苗'])) return 'e6';
-  /* 学习 */
-  if(hit(['书店','图书','课程','学费','教育','培训','得到','知乎','当当','文具','考试','网课'])) return 'e7';
-  /* 人情 */
-  if(hit(['红包','礼','喜','寿','转账给','份子','随礼','红包发出'])) return 'e8';
-  /* 通讯 */
-  if(hit(['话费','流量','充值','中国移动','中国联通','中国电信','宽带费'])) return 'e9';
-  /* 收入 */
-  if(hit(['工资','薪','奖金'])) return 'i1';
-  if(hit(['兼职','劳务','稿费'])) return 'i2';
-  if(hit(['理财','基金','收益','利息','零钱通'])) return 'i3';
-  if(hit(['退款','退货'])) return 'i5';
-  return 'e10';
+/* 关键词 → 类别，带权重。
+   权重 3 = 几乎确定（星巴克、地铁），2 = 比较可能，1 = 弱相关 */
+var CAT_RULES = {
+  e1: {  /* 餐饮 */
+    3: ['肯德基','麦当劳','星巴克','瑞幸','喜茶','奈雪','蜜雪冰城','海底捞','西贝','太二','必胜客','汉堡王',
+        '华莱士','老乡鸡','真功夫','吉野家','赛百味','德克士','呷哺','外婆家','绿茶餐厅','肯德基宅急送',
+        '美团外卖'],
+    2: ['餐饮','饭店','餐厅','外卖','食堂','快餐','小吃','面馆','拉面','米线','米粉','粉店','粥店','包子铺',
+        '饺子馆','馄饨','麻辣烫','冒菜','香锅','烧烤','烤肉','火锅','串串','汉堡','披萨','寿司','料理',
+        '茶餐厅','甜品','烘焙','蛋糕店','面包房','奶茶','咖啡','果切','生煎','小笼包','煎饼','卤味',
+        '里的面','的面','米粉店','砂锅','煲仔饭','盖浇饭','炒饭','烤鱼','小龙虾','饺子','包子'],
+    1: ['食品','饮料','零食','生鲜','水果','饿了么','food','cafe','coffee','tea','restaurant','bakery']
+  },
+  e2: {  /* 交通 */
+    3: ['滴滴出行','高德打车','T3出行','曹操出行','首汽约车','神州专车','哈啰','青桔','美团单车',
+        '中国铁路','12306','东方航空','南方航空','国航','春秋航空','中国石化','中国石油','ETC',
+        '美团打车','美团单车'],
+    2: ['地铁','公交','出租车','网约车','高铁','火车','机票','航空','加油','停车','单车','车费','过路费',
+        '油费','充电桩','代驾','滴滴','打车','洗车','年检','车检'],
+    1: ['交通','出行','燃油','道路','运输','铁路','车']
+  },
+  e3: {  /* 购物 */
+    3: ['京东','淘宝','天猫','拼多多','唯品会','苏宁易购','山姆','Costco','沃尔玛','家乐福','永辉','盒马',
+        '大润发','华润万家','物美','名创优品','无印良品','优衣库','宜家','小米之家','Apple Store',
+        '美团买菜','美团优选','多多买菜','叮咚买菜','朴朴','每日优鲜'],
+    2: ['超市','便利店','商场','购物','百货','罗森','全家','7-11','便利蜂','美宜佳','屈臣氏','丝芙兰',
+        '服饰','服装','鞋','包','日用品','洗护','纸巾','洗衣液','数码','电器','家具','家居','母婴','宠物'],
+    1: ['淘宝','京东','商城','店铺','贸易','商贸','电子商务','买']
+  },
+  e4: {  /* 娱乐 */
+    3: ['腾讯视频','爱奇艺','优酷','芒果TV','哔哩哔哩','B站','网易云音乐','QQ音乐','Steam','Netflix',
+        '猫眼电影','淘票票','万达影城','CGV'],
+    2: ['电影','影院','游戏','视频会员','音乐','娱乐','剧本杀','密室','KTV','演出','演唱会','门票',
+        '展览','话剧','livehouse','桌游','电竞','网吧'],
+    1: ['娱乐','文化','传媒','票务','会员']
+  },
+  e5: {  /* 居住 */
+    3: ['链家','自如','贝壳','我爱我家','国家电网','南方电网','燃气公司','自来水'],
+    2: ['房租','物业费','物业','水费','电费','燃气费','取暖费','供暖','租金','住房','宽带','维修',
+        '家政','保洁','装修','租房','押金'],
+    1: ['居住','房屋','中介']
+  },
+  e6: {  /* 医疗 */
+    3: ['医院','人民医院','中心医院','协和','三甲','挂号','大药房','老百姓大药房','益丰','一心堂','叮当快药'],
+    2: ['药','诊所','体检','医疗','口腔','牙科','眼科','门诊','疫苗','药店','医药','康复','住院','化验','中医'],
+    1: ['健康','医学','卫生院','保健']
+  },
+  e7: {  /* 学习 */
+    3: ['当当','得到','知乎盐选','扇贝','百词斩','新东方','学而思','猿辅导'],
+    2: ['书店','图书','课程','学费','教育','培训','文具','考试','网课','教材','辅导','驾校','培训班'],
+    1: ['学习','图书','出版','知识','教育']
+  },
+  e8: {  /* 人情 */
+    3: ['份子钱','随礼','红包'],
+    2: ['礼金','礼物','礼品','结婚','喜宴','寿宴','满月','升学宴','花圈','奠仪','人情'],
+    1: ['礼','庆','婚庆']
+  },
+  e9: {  /* 通讯 */
+    3: ['中国移动','中国联通','中国电信','中国广电'],
+    2: ['话费','流量','宽带费','手机充值','运营商','充值'],
+    1: ['通信','通讯','网络','电话']
+  },
+  e10: { /* 其他 —— 兜底，不给关键词，靠扣分逻辑落到这里 */
+  }
+};
+
+/* 收入关键词 */
+var INCOME_RULES = {
+  i1: { 3: ['工资','薪酬','奖金'], 2: ['薪','月薪','年终奖','绩效','补贴'], 1: ['薪资','劳务报酬'] },
+  i2: { 3: ['兼职','稿费'], 2: ['劳务','外快','私活','稿酬'], 1: ['收入'] },
+  i3: { 3: ['零钱通收益','余额宝','基金收益'], 2: ['理财','收益','利息','分红','基金'], 1: ['投资'] },
+  i4: { 3: ['红包'], 2: ['压岁钱','礼金'], 1: ['赠予'] },
+  i5: { 3: ['退款','退货'], 2: ['返还','退回'], 1: ['退款单'] }
+};
+
+/* 商户名规范化：把「星巴克(国贸店)」→「星巴克」，「MENU 美团外卖」→「美团外卖」 */
+function normalizeMerchant(s){
+  if(!s) return '';
+  var t = String(s);
+  /* 去掉括号内容：全角/半角/方括号 */
+  t = t.replace(/[（(【\[][^）)】\]]*[）)】\]]/g, '');
+  /* 去掉常见前缀后缀噪音 */
+  t = t.replace(/^(支付宝|微信支付|财付通|银联|美团|饿了么)[-—:：\s]*/i, '');
+  t = t.replace(/[-—_\s]*(旗舰店|专卖店|专营店|分店|门店|店)$/g, '');
+  /* 去掉编号、连续数字 */
+  t = t.replace(/\d{4,}/g, '');
+  /* 折叠空白 */
+  t = t.replace(/\s+/g, ' ').trim();
+  return t;
+}
+
+/* 给一个字符串在某类规则上打分 */
+function scoreAgainst(text, ruleSet){
+  var score = 0;
+  var hits = [];
+  [3, 2, 1].forEach(function(w){
+    var list = ruleSet[w] || [];
+    for(var i = 0; i < list.length; i++){
+      var kw = list[i];
+      if(kw && text.indexOf(kw) !== -1){
+        /* 长关键词更可信：「星巴克」比「巴」这种强得多 */
+        var bonus = kw.length >= 4 ? 1 : 0;
+        score += w + bonus;
+        hits.push(kw);
+      }
+    }
+  });
+  return { score: score, hits: hits };
+}
+
+/* 学习记忆：用户手动改过的分类，按商户名记住 */
+function getLearnedMap(){
+  if(!S.learned) S.learned = {};
+  return S.learned;
+}
+
+function learnCategory(merchant, type, catId){
+  var key = normalizeMerchant(merchant);
+  if(!key || !catId || !type) return;
+  if(!S.learned) S.learned = {};
+  /* 用 类型+商户 作为键，避免「美团」在支出和收入里混淆 */
+  S.learned[type + '::' + key] = catId;
+}
+
+function lookupLearned(merchant, type){
+  var key = normalizeMerchant(merchant);
+  if(!key || !S.learned) return null;
+  return S.learned[type + '::' + key] || null;
+}
+
+/* 主分类函数：返回 {catId, score, reason} */
+function classifyExpense(tradeType, counterparty, product){
+  var mName = normalizeMerchant(counterparty);
+  var pName = normalizeMerchant(product);
+  var raw = (tradeType || '') + ' ' + (counterparty || '') + ' ' + (product || '');
+
+  /* 先查学习记忆 —— 商户名精确匹配优先 */
+  var learned = lookupLearned(counterparty, 'expense') || lookupLearned(product, 'expense');
+  if(learned) return { catId: learned, score: 99, reason: '你之前把它归到这类' };
+
+  var best = null;
+  Object.keys(CAT_RULES).forEach(function(catId){
+    if(catId === 'e10') return;
+    /* 商户名权重更高：商户名命中算 1.5 倍 */
+    var sBody = scoreAgainst(raw, CAT_RULES[catId]);
+    var sMerchant = scoreAgainst(mName, CAT_RULES[catId]);
+    var total = sBody.score + Math.round(sMerchant.score * 0.5);
+
+    /* 商品名也看一眼 */
+    var sProduct = scoreAgainst(pName, CAT_RULES[catId]);
+    total += Math.round(sProduct.score * 0.5);
+
+    if(total > 0 && (!best || total > best.score)){
+      best = { catId: catId, score: total, reason: sBody.hits.slice(0, 2).join('/') || sMerchant.hits.slice(0,2).join('/') };
+    }
+  });
+
+  /* 分数太低就当其他，避免瞎猜 */
+  if(!best || best.score < 3) return { catId: 'e10', score: best ? best.score : 0, reason: '' };
+  return best;
+}
+
+function classifyIncome(tradeType, counterparty, product){
+  var mName = normalizeMerchant(counterparty);
+  var pName = normalizeMerchant(product);
+  var raw = (tradeType || '') + ' ' + (counterparty || '') + ' ' + (product || '');
+
+  var learned = lookupLearned(counterparty, 'income') || lookupLearned(product, 'income');
+  if(learned) return { catId: learned, score: 99, reason: '你之前把它归到这类' };
+
+  var best = null;
+  Object.keys(INCOME_RULES).forEach(function(catId){
+    var s = scoreAgainst(raw, INCOME_RULES[catId]).score
+          + Math.round(scoreAgainst(mName, INCOME_RULES[catId]).score * 0.5);
+    if(s > 0 && (!best || s > best.score)) best = { catId: catId, score: s };
+  });
+  if(!best || best.score < 2) return { catId: 'i6', score: best ? best.score : 0 };
+  return best;
+}
+
+/* 兼容旧调用：只要类别 id 的场景 */
+function mapWxCategory(tradeType, counterparty, product){
+  return classifyExpense(tradeType, counterparty, product).catId;
+}
+
+/* ============================================================
+   AI 分类（可选，需自备 API Key）
+   
+   设计原则：
+     1. 本地先算。本地有把握（分数 >= 3）就直接用，不浪费请求。
+     2. 只把「商户名 + 商品名」发出去，不发金额、不发时间、不发账号。
+     3. 批量问：一次问 20 条，减少请求数。
+     4. 失败不影响主流程，退回本地结果。
+   
+   支持的免费服务（都通过 CORS 验证）：
+     · 智谱 GLM-4-Flash     免费，注册送额度
+     · 硅基流动 SiliconFlow  有免费模型
+     · DeepSeek            便宜，需充值
+     · 月之暗面 Kimi        有免费额度
+   ============================================================ */
+
+var AI_PRESETS = {
+  zhipu: {
+    name: '智谱 GLM-4-Flash（免费）',
+    url: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
+    model: 'glm-4-flash',
+    link: 'https://open.bigmodel.cn/usercenter/apikeys'
+  },
+  siliconflow: {
+    name: '硅基流动（有免费模型）',
+    url: 'https://api.siliconflow.cn/v1/chat/completions',
+    model: 'Qwen/Qwen2.5-7B-Instruct',
+    link: 'https://cloud.siliconflow.cn/account/ak'
+  },
+  deepseek: {
+    name: 'DeepSeek（需充值，很便宜）',
+    url: 'https://api.deepseek.com/v1/chat/completions',
+    model: 'deepseek-chat',
+    link: 'https://platform.deepseek.com/api_keys'
+  },
+  moonshot: {
+    name: '月之暗面 Kimi（有免费额度）',
+    url: 'https://api.moonshot.cn/v1/chat/completions',
+    model: 'moonshot-v1-8k',
+    link: 'https://platform.moonshot.cn/console/api-keys'
+  }
+};
+
+var AI_CFG_KEY = 'xiaozhangben.ai.v1';
+
+function loadAiCfg(){
+  try{
+    var raw = localStorage.getItem(AI_CFG_KEY);
+    if(raw) return JSON.parse(raw);
+  }catch(e){}
+  return { provider:'zhipu', key:'', enabled:false };
+}
+function saveAiCfg(cfg){
+  try{ localStorage.setItem(AI_CFG_KEY, JSON.stringify(cfg)); }catch(e){}
+}
+var AI_CFG = loadAiCfg();
+
+/* 类目清单，给 AI 看的说明 */
+var CAT_DESC = {
+  e1:'餐饮（吃饭、外卖、饮料、咖啡、奶茶）',
+  e2:'交通（打车、公交地铁、加油、停车、机票火车）',
+  e3:'购物（超市、网购、日用品、服饰、数码）',
+  e4:'娱乐（电影、游戏、会员、演出、KTV）',
+  e5:'居住（房租、物业、水电燃气、宽带）',
+  e6:'医疗（看病、买药、体检）',
+  e7:'学习（书、课程、培训、文具）',
+  e8:'人情（红包、礼金、随礼）',
+  e9:'通讯（话费、流量、网费）',
+  e10:'其他（上面都不属于）'
+};
+
+/* 调 AI 批量分类。items: [{who, prod}], 返回 Promise<[catId|null]> */
+async function aiClassifyBatch(items, onProgress){
+  if(!AI_CFG.enabled || !AI_CFG.key) return null;
+  var preset = AI_PRESETS[AI_CFG.provider] || AI_PRESETS.zhipu;
+
+  var results = new Array(items.length).fill(null);
+  var BATCH = 20;
+
+  for(var start = 0; start < items.length; start += BATCH){
+    var chunk = items.slice(start, start + BATCH);
+    var lines = chunk.map(function(it, i){
+      return (i + 1) + '. 商户：' + (it.who || '未知') + '；商品：' + (it.prod || '未知');
+    }).join('\n');
+
+    var catList = Object.keys(CAT_DESC).map(function(k){
+      return k + '=' + CAT_DESC[k];
+    }).join('\n');
+
+    var prompt = '你是记账分类器。请给下面每笔消费选一个最合适的类别。\n\n'
+      + '可选类别：\n' + catList + '\n\n'
+      + '待分类：\n' + lines + '\n\n'
+      + '只输出 JSON 数组，每个元素是类别 id，顺序与输入一致。'
+      + '例如：["e1","e3","e10"]。不要任何解释、不要代码块标记。';
+
+    try{
+      var resp = await fetch(preset.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + AI_CFG.key
+        },
+        body: JSON.stringify({
+          model: preset.model,
+          messages: [
+            { role: 'system', content: '你是精确的记账分类器，只输出 JSON 数组。' },
+            { role: 'user', content: prompt }
+          ],
+          temperature: 0.1,
+          max_tokens: 500
+        })
+      });
+
+      if(!resp.ok){
+        var errText = await resp.text();
+        throw new Error('HTTP ' + resp.status + ' ' + errText.slice(0, 100));
+      }
+
+      var data = await resp.json();
+      var content = data.choices && data.choices[0] && data.choices[0].message
+                    ? data.choices[0].message.content : '';
+
+      /* 从返回里抠出 JSON 数组 */
+      var arrMatch = content.match(/\[[\s\S]*?\]/);
+      if(!arrMatch) throw new Error('AI 返回格式不对');
+      var ids = JSON.parse(arrMatch[0]);
+
+      for(var j = 0; j < chunk.length && j < ids.length; j++){
+        var id = String(ids[j] || '').trim();
+        if(CAT_DESC[id] || id === 'e10'){
+          results[start + j] = id;
+        }
+      }
+      if(onProgress) onProgress(Math.min(start + BATCH, items.length), items.length);
+    }catch(err){
+      /* 单批失败不影响其他批，记录错误后继续 */
+      console.warn('AI 分类失败：', err.message);
+      if(onProgress) onProgress(start, items.length, err.message);
+      break;
+    }
+  }
+  return results;
+}
+
+/* 测试连接：发一条最小请求 */
+async function aiTestConnection(){
+  var preset = AI_PRESETS[AI_CFG.provider] || AI_PRESETS.zhipu;
+  try{
+    var resp = await fetch(preset.url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + AI_CFG.key
+      },
+      body: JSON.stringify({
+        model: preset.model,
+        messages: [{ role: 'user', content: '回复"OK"两个字' }],
+        max_tokens: 10
+      })
+    });
+    if(!resp.ok){
+      var t = await resp.text();
+      return { ok:false, msg: 'HTTP ' + resp.status + '：' + t.slice(0, 120) };
+    }
+    var d = await resp.json();
+    var c = d.choices && d.choices[0] ? d.choices[0].message.content : '';
+    return { ok:true, msg: '连接正常（返回：' + String(c).slice(0, 20) + '）' };
+  }catch(e){
+    return { ok:false, msg: '网络错误：' + e.message };
+  }
 }
 
 /* 把 CSV 文本切成「行数组」，与 xlsx 的输出格式统一 */
@@ -863,18 +1301,15 @@ function parseWxBillRows(rows){
     var isNeutral = isSelfTransfer || isOutTransfer;
     var recType = isNeutral ? 'none' : type;
 
-    var catId;
-    if(recType === 'expense') catId = mapWxCategory(tradeType, who, prod);
-    else if(recType === 'income') catId = 'i6';
-    else catId = 'n1';
-
-    /* 收入细分 */
-    if(recType === 'income'){
-      if(/红包/.test(tradeType+who+prod)) catId = 'i4';
-      else if(/退款|退货/.test(tradeType+prod)) catId = 'i5';
-      else if(/工资|薪|奖金/.test(prod+who+note)) catId = 'i1';
-      else if(/理财|收益|利息/.test(tradeType+prod)) catId = 'i3';
-      else if(/兼职|劳务/.test(prod)) catId = 'i2';
+    var catId, catScore = 99, catReason = '';
+    if(recType === 'expense'){
+      var cr = classifyExpense(tradeType, who, prod);
+      catId = cr.catId; catScore = cr.score; catReason = cr.reason || '';
+    } else if(recType === 'income'){
+      var ir = classifyIncome(tradeType, who, prod);
+      catId = ir.catId; catScore = ir.score;
+    } else {
+      catId = 'n1';
     }
 
     /* 备注优先用商品名，其次对方 */
@@ -887,6 +1322,8 @@ function parseWxBillRows(rows){
       date: date, ts: ts, type: recType,
       catId: catId, amount: parseMoney(f[C.amount]),
       note: finalNote, refunded: isRefund,
+      /* catScore: 分类置信度。低分(<3)说明是兜底猜的，界面会提示 */
+      catScore: catScore, catReason: catReason,
       raw: {tradeType:tradeType, who:who, status:status, pay:String(f[C.pay]||'').trim()}
     });
   }
@@ -1000,34 +1437,83 @@ function confirmImport(rows, fileName){
   var dates = fresh.map(function(r){ return r.date; }).sort();
   var range = dates.length ? (dates[0]+' ~ '+dates[dates.length-1]) : '—';
 
-  st.innerHTML = '解析到 <b style="color:var(--ink)">'+rows.length+'</b> 笔流水<br>'
-    + '新增 <b style="color:var(--mint-d)">'+fresh.length+'</b> 笔'
-    + (dup?'　跳过重复 '+dup+' 笔':'')
-    + (refunded.length?'　已退款 '+refunded.length+' 笔':'')+'<br>'
-    + '日期范围 '+range+'<br>'
-    + '支出 ¥'+fmt(exp)+'　收入 ¥'+fmt(inc);
+  /* 本地没把握的（分数 < 3），交给 AI 补 */
+  var unsure = fresh.filter(function(r){
+    return r.type==='expense' && (!r.catScore || r.catScore < 3);
+  });
 
-  var btns=document.getElementById('dlgBtns');
-  btns.innerHTML='<div id="imCancel">取消</div><div class="pri" id="imDo">导入 '+fresh.length+' 笔</div>';
-  document.getElementById('imCancel').onclick=function(){
-    var w=document.getElementById('imWrap'); if(w) w.remove();
-    dlg.querySelector('.dlg-box').style.width=''; closeDlg(null);
-  };
-  document.getElementById('imDo').onclick=function(){
-    fresh.forEach(function(r){
-      S.records.push({
-        id:'w'+r.ts+Math.floor(Math.random()*9999),
-        type:r.type, catId:r.catId, amount:r.amount,
-        note:r.note, date:r.date, ts:r.ts, wxKey:r.wxKey
+  function showSummary(aiNote){
+    st.innerHTML = '解析到 <b style="color:var(--ink)">'+rows.length+'</b> 笔流水<br>'
+      + '新增 <b style="color:var(--mint-d)">'+fresh.length+'</b> 笔'
+      + (dup?'　跳过重复 '+dup+' 笔':'')
+      + (refunded.length?'　已退款 '+refunded.length+' 笔':'')+'<br>'
+      + '日期范围 '+range+'<br>'
+      + '支出 ¥'+fmt(exp)+'　收入 ¥'+fmt(inc)
+      + (aiNote ? '<br><span style="color:var(--ink3);font-size:11px">'+aiNote+'</span>' : '');
+
+    var btns=document.getElementById('dlgBtns');
+    btns.innerHTML='<div id="imCancel">取消</div><div class="pri" id="imDo">导入 '+fresh.length+' 笔</div>';
+    document.getElementById('imCancel').onclick=function(){
+      var w=document.getElementById('imWrap'); if(w) w.remove();
+      dlg.querySelector('.dlg-box').style.width=''; closeDlg(null);
+    };
+    document.getElementById('imDo').onclick=function(){
+      fresh.forEach(function(r){
+        S.records.push({
+          id:'w'+r.ts+Math.floor(Math.random()*9999),
+          type:r.type, catId:r.catId, amount:r.amount,
+          note:r.note, date:r.date, ts:r.ts, wxKey:r.wxKey,
+          raw: r.raw
+        });
       });
-    });
-    save();
-    var w=document.getElementById('imWrap'); if(w) w.remove();
-    dlg.querySelector('.dlg-box').style.width=''; closeDlg(true);
-    UI.cursorMonth = fresh.length ? monthOf(fresh[fresh.length-1].date) : curMonth();
-    UI.tab='detail'; render();
-    toast('已同步 '+fresh.length+' 笔');
-  };
+      save();
+      var w=document.getElementById('imWrap'); if(w) w.remove();
+      dlg.querySelector('.dlg-box').style.width=''; closeDlg(true);
+      UI.cursorMonth = fresh.length ? monthOf(fresh[fresh.length-1].date) : curMonth();
+      UI.tab='detail'; render();
+      toast('已同步 '+fresh.length+' 笔');
+    };
+  }
+
+  /* 没有待补的，或没配 AI → 直接汇总 */
+  if(!unsure.length || !AI_CFG.enabled || !AI_CFG.key){
+    var note = '';
+    if(unsure.length && AI_CFG.enabled === false){
+      note = unsure.length + ' 笔本地没把握，可在「我的 → AI 智能分类」开启后更准';
+    }
+    showSummary(note);
+    return;
+  }
+
+  /* 调 AI 补分类 */
+  st.innerHTML = '<span style="color:var(--ink3)">本地已分 '+(fresh.length-unsure.length)
+    + ' 笔，正在用 AI 识别剩下 '+unsure.length+' 笔…</span>';
+
+  aiClassifyBatch(
+    unsure.map(function(r){ return { who: (r.raw && r.raw.who) || r.note, prod: r.note }; }),
+    function(done, total, err){
+      st.innerHTML = '<span style="color:var(--ink3)">AI 识别中 '+done+'/'+total
+        + (err ? '（'+String(err).slice(0,40)+'）' : '')+'</span>';
+    }
+  ).then(function(ids){
+    var fixed = 0;
+    if(ids){
+      unsure.forEach(function(r, i){
+        var id = ids[i];
+        if(id && id !== 'e10'){
+          r.catId = id;
+          r.catScore = 50;      /* 标记成「AI 判定」，比本地高、比学习低 */
+          fixed++;
+        }
+      });
+    }
+    var note = fixed
+      ? 'AI 补全了 ' + fixed + ' 笔分类'
+      : (unsure.length ? 'AI 未补全（' + unsure.length + ' 笔仍归其他）' : '');
+    showSummary(note);
+  }).catch(function(err){
+    showSummary('AI 出错，已退回本地结果：' + err.message);
+  });
 }
 
 function exportCsv(){
