@@ -182,7 +182,17 @@ async function main() {
     bad('找不到 docs 目录，这个脚本要放在项目根目录');
     process.exit(1);
   }
-  const required = ['index.html', 'app.js', 'sw.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
+  const required = [
+    'index.html',
+    'app.js',
+    'sw.js',
+    'manifest.json',
+    'apple-touch-icon.png',
+    'icon-192.png',
+    'icon-512.png',
+    'icon-192-maskable.png',
+    'icon-512-maskable.png',
+  ];
   const missing = required.filter(f => !fs.existsSync(path.join(DOCS, f)));
   if (missing.length) {
     bad('docs 里缺文件：' + missing.join(', '));
@@ -203,20 +213,42 @@ async function main() {
   if (keepVersion) {
     warn('--keep 已指定，跳过版本检查');
   } else {
-    const appChanged = gitOut(['status', '--porcelain', '--', 'docs/app.js']) !== '';
     const swContent = fs.readFileSync(SW_JS, 'utf8');
     const m = swContent.match(/const VERSION = ['"]([^'"]+)['"]/);
 
+    // 哪些改动会导致手机缓存失效？
+    //  - app.js / index.html / CSS 变了：用户界面会变，必须换缓存版本
+    //  - 图标、manifest 变了：CORE 清单需要重新预缓存
+    // 注意：sw.js 自己改了不用管（SW 文件本身不走缓存）
+    const CACHE_AFFECTING = [
+      'docs/app.js',
+      'docs/index.html',
+      'docs/manifest.json',
+      'docs/icon-192.png',
+      'docs/icon-512.png',
+      'docs/apple-touch-icon.png',
+      'docs/icon-192-maskable.png',
+      'docs/icon-512-maskable.png',
+    ];
+    const changedFiles = gitOut(['status', '--porcelain'])
+      .split('\n')
+      .filter(Boolean)
+      .map(l => l.slice(3).trim())
+      .filter(f => f && !f.includes(' -> '));
+
+    const hits = changedFiles.filter(f => CACHE_AFFECTING.includes(f));
+
     if (!m) {
       warn('sw.js 里没找到 VERSION 常量，跳过自动递增');
-    } else if (appChanged) {
+    } else if (hits.length) {
       const oldVer = m[1];
       const vm = oldVer.match(/^(.*?)(\d+)$/);
       const newVer = vm ? vm[1] + (parseInt(vm[2], 10) + 1) : oldVer + '-1';
       fs.writeFileSync(SW_JS, swContent.replace(m[0], `const VERSION = '${newVer}'`), 'utf8');
-      ok(`app.js 有改动，缓存版本 ${oldVer} → ${newVer}（防止手机读到旧代码）`);
+      ok(`缓存版本 ${oldVer} → ${newVer}`);
+      say(C.dim + '      触发原因：' + hits.join('、') + C.reset);
     } else {
-      ok(`app.js 未改动，缓存版本保持 ${m[1]}`);
+      ok(`无需换版本（缓存相关文件都没变），保持 ${m[1]}`);
     }
   }
 
