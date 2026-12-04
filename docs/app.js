@@ -225,7 +225,7 @@ function renderMine(){
 
   html+='<div class="mine-list paper-card" style="margin-top:16px">'
     + '<div class="mi" id="importWx"><div class="mic" style="background:#E9F7F0">🔄</div>'
-    + '<div class="mit">从微信账单同步</div><div class="miv">导入 CSV</div><div class="arw">›</div></div>'
+    + '<div class="mit">从微信账单同步</div><div class="miv">Excel / CSV</div><div class="arw">›</div></div>'
     + '<div class="mi" id="exportCsv"><div class="mic">📤</div><div class="mit">导出 CSV</div>'
     + '<div class="miv">'+total+' 笔</div><div class="arw">›</div></div>'
     + '<div class="mi" id="clearAll"><div class="mic" style="background:#FBEBE8">🗑</div>'
@@ -239,7 +239,8 @@ function renderMine(){
     + '唯一可行的路是导入微信导出的账单文件：<br><br>'
     + '微信 → 我 → 服务 → 钱包 → 账单 → 右上角「···」→ 账单下载<br>'
     + '→ 选「用于个人对账」→ 选时间范围 → 填邮箱 → 验证身份<br>'
-    + '→ 邮件里收 CSV（压缩包，解压密码会发到微信支付公众号）<br><br>'
+    + '→ 邮件里收文件（Excel 或 CSV 都行）<br>'
+    + '（压缩包解压密码会发到「微信支付」公众号）<br><br>'
     + '单次最多几个月，想看一整年就分几次导，重复导入不会重复记账。'
     + '</div>';
 
@@ -605,19 +606,226 @@ function parseMoney(s){
   return Math.round(Math.abs(n)*100);
 }
 
-/* 微信交易类型 → 我们的分类 */
+/* ============================================================
+   xlsx 读取（不依赖任何外部库）
+   
+   .xlsx 本质是个 ZIP，里面是 XML。浏览器原生能做这两件事：
+     - ZIP 解压：DecompressionStream('deflate-raw')，Safari 16.4+ / Chrome 80+
+     - XML 解析：DOMParser
+   
+   我们只需要读「第一个工作表」的单元格，转成二维数组，
+   后面复用 CSV 那套表头识别逻辑。
+   
+   ⚠️ 不支持 .xls（97-2003 的二进制格式），那个格式太老，
+      微信也不会导出成那样。真遇到就提示用户另存为 xlsx。
+   ============================================================ */
+
+/* 读 ZIP 中央目录，返回 {文件名: {offset, compressedSize, method}} */
+function zipReadEntries(buf){
+  var u8 = new Uint8Array(buf);
+  var dv = new DataView(buf);
+
+  /* 找 End of Central Directory（EOCD），签名 0x06054b50，从尾部往前扫 */
+  var eocd = -1;
+  for(var i = u8.length - 22; i >= Math.max(0, u8.length - 65558); i--){
+    if(dv.getUint32(i, true) === 0x06054b50){ eocd = i; break; }
+  }
+  if(eocd < 0) throw new Error('不是有效的 xlsx（找不到 ZIP 结尾）');
+
+  var count = dv.getUint16(eocd + 10, true);
+  var cdOffset = dv.getUint32(eocd + 16, true);
+
+  var entries = {};
+  var p = cdOffset;
+  for(var n = 0; n < count; n++){
+    if(dv.getUint32(p, true) !== 0x02014b50) break;
+    var method = dv.getUint16(p + 10, true);
+    var compSize = dv.getUint32(p + 20, true);
+    var nameLen = dv.getUint16(p + 28, true);
+    var extraLen = dv.getUint16(p + 30, true);
+    var commentLen = dv.getUint16(p + 32, true);
+    var localOffset = dv.getUint32(p + 42, true);
+    var name = new TextDecoder('utf-8').decode(u8.subarray(p + 46, p + 46 + nameLen));
+    entries[name] = { method: method, compSize: compSize, offset: localOffset };
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+
+/* 取某个条目的原始压缩数据（跳过 local header） */
+function zipExtract(buf, entry){
+  var dv = new DataView(buf);
+  var p = entry.offset;
+  if(dv.getUint32(p, true) !== 0x04034b50) throw new Error('ZIP 局部头损坏');
+  var nameLen = dv.getUint16(p + 26, true);
+  var extraLen = dv.getUint16(p + 28, true);
+  var start = p + 30 + nameLen + extraLen;
+  return new Uint8Array(buf, start, entry.compSize);
+}
+
+/* 解压一个 ZIP 条目成文本 */
+async function zipExtractText(buf, entries, name){
+  var entry = entries[name];
+  if(!entry) return null;
+  var raw = zipExtract(buf, entry);
+  if(entry.method === 0){
+    /* 未压缩，直接解码 */
+    return new TextDecoder('utf-8').decode(raw);
+  }
+  if(entry.method !== 8) throw new Error('不支持的 ZIP 压缩方式：' + entry.method);
+  if(typeof DecompressionStream === 'undefined'){
+    throw new Error('这个浏览器太旧，不支持解压。请换新版 Safari 或 Chrome。');
+  }
+  var ds = new DecompressionStream('deflate-raw');
+  var stream = new Blob([raw]).stream().pipeThrough(ds);
+  var out = await new Response(stream).arrayBuffer();
+  return new TextDecoder('utf-8').decode(out);
+}
+
+/* 列名 A → 0, B → 1, AA → 26 */
+function colLetterToIndex(ref){
+  var m = /^([A-Z]+)/.exec(ref || '');
+  if(!m) return -1;
+  var s = m[1], n = 0;
+  for(var i = 0; i < s.length; i++){
+    n = n * 26 + (s.charCodeAt(i) - 64);
+  }
+  return n - 1;
+}
+
+/* 把工作表 XML 转成二维数组 */
+function sheetXmlToRows(xml, sharedStrings){
+  var doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if(doc.querySelector('parsererror')) throw new Error('工作表 XML 解析失败');
+
+  var rowNodes = doc.getElementsByTagName('row');
+  var rows = [];
+  var maxRow = 0;
+  var cells = [];   /* [{r, c, v}] */
+
+  for(var i = 0; i < rowNodes.length; i++){
+    var rowNode = rowNodes[i];
+    var rowNum = parseInt(rowNode.getAttribute('r'), 10);
+    if(!rowNum){ rowNum = maxRow + 1; }
+    maxRow = Math.max(maxRow, rowNum);
+
+    var cNodes = rowNode.getElementsByTagName('c');
+    for(var j = 0; j < cNodes.length; j++){
+      var c = cNodes[j];
+      var ref = c.getAttribute('r');
+      var colIdx = ref ? colLetterToIndex(ref) : j;
+      if(colIdx < 0) colIdx = j;
+
+      var t = c.getAttribute('t');
+      var text = '';
+
+      if(t === 'inlineStr'){
+        var isNode = c.getElementsByTagName('is')[0];
+        if(isNode) text = isNode.textContent || '';
+      } else if(t === 's'){
+        /* 共享字符串：值是个索引 */
+        var vNode = c.getElementsByTagName('v')[0];
+        if(vNode){
+          var idx = parseInt(vNode.textContent, 10);
+          text = (sharedStrings && sharedStrings[idx]) || '';
+        }
+      } else {
+        /* 数值或其他：直接取 v */
+        var v2 = c.getElementsByTagName('v')[0];
+        text = v2 ? (v2.textContent || '') : '';
+      }
+      cells.push({ r: rowNum - 1, c: colIdx, v: text });
+    }
+  }
+
+  /* 铺进二维数组 */
+  for(var k = 0; k < cells.length; k++){
+    var cell = cells[k];
+    if(!rows[cell.r]) rows[cell.r] = [];
+    rows[cell.r][cell.c] = cell.v;
+  }
+
+  /* 补齐空格 → 保证每行是连续字符串数组 */
+  var out = [];
+  for(var ri = 0; ri < rows.length; ri++){
+    if(!rows[ri]){ out.push([]); continue; }
+    var line = [];
+    for(var ci = 0; ci < rows[ri].length; ci++){
+      line.push(rows[ri][ci] === undefined ? '' : rows[ri][ci]);
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+/* 读 xlsx → 二维数组 */
+async function readXlsxRows(buf){
+  var entries = zipReadEntries(buf);
+
+  /* 共享字符串表（可能不存在） */
+  var sharedStrings = [];
+  var ssName = 'xl/sharedStrings.xml';
+  if(entries[ssName]){
+    var ssXml = await zipExtractText(buf, entries, ssName);
+    if(ssXml){
+      var ssDoc = new DOMParser().parseFromString(ssXml, 'application/xml');
+      var siNodes = ssDoc.getElementsByTagName('si');
+      for(var i = 0; i < siNodes.length; i++){
+        /* 一个 si 里可能有多个 t（富文本分段），拼起来 */
+        var tNodes = siNodes[i].getElementsByTagName('t');
+        var s = '';
+        for(var j = 0; j < tNodes.length; j++) s += (tNodes[j].textContent || '');
+        sharedStrings.push(s);
+      }
+    }
+  }
+
+  /* 找第一个工作表：优先 sheet1.xml */
+  var sheetName = 'xl/worksheets/sheet1.xml';
+  if(!entries[sheetName]){
+    var candidates = Object.keys(entries).filter(function(n){
+      return /^xl\/worksheets\/sheet\d+\.xml$/.test(n);
+    }).sort();
+    if(!candidates.length) throw new Error('xlsx 里找不到工作表');
+    sheetName = candidates[0];
+  }
+
+  var sheetXml = await zipExtractText(buf, entries, sheetName);
+  if(!sheetXml) throw new Error('工作表内容读不出来');
+  return sheetXmlToRows(sheetXml, sharedStrings);
+}
+
+/* 微信交易类型 → 我们的分类
+   微信账单里「交易对方」常是商户名，「商品」是具体买了什么，
+   两者都要匹配，否则「楼下面馆 / 牛肉面」这种会落到「其他」*/
 function mapWxCategory(tradeType, counterparty, product){
   var t=(tradeType||'')+' '+(counterparty||'')+' '+(product||'');
   function hit(arr){ for(var i=0;i<arr.length;i++) if(t.indexOf(arr[i])!==-1) return true; return false; }
-  if(hit(['餐饮','美团','饿了么','外卖','肯德基','麦当劳','星巴克','瑞幸','咖啡','餐厅','饭店','food','奶茶','烧烤','火锅'])) return 'e1';
-  if(hit(['地铁','公交','滴滴','打车','出租车','高铁','火车','机票','航空','加油','停车','ETC','共享单车','哈啰','青桔'])) return 'e2';
-  if(hit(['京东','淘宝','天猫','拼多多','超市','便利店','商场','购物','唯品会','苏宁','小米','苹果','服饰','优衣库'])) return 'e3';
-  if(hit(['电影','游戏','视频','音乐','娱乐','剧本','KTV','演出','门票','腾讯视频','爱奇艺','B站','哔哩'])) return 'e4';
-  if(hit(['房租','物业','水费','电费','燃气','租金','住房','链家','自如'])) return 'e5';
-  if(hit(['医院','药','诊所','挂号','体检','医疗','口腔','眼科'])) return 'e6';
-  if(hit(['书店','图书','课程','学费','教育','培训','得到','知乎'])) return 'e7';
-  if(hit(['红包','礼','喜','寿','转账给'])) return 'e8';
-  if(hit(['话费','流量','充值','中国移动','中国联通','中国电信'])) return 'e9';
+
+  /* 餐饮：补充面馆/粉/粥/包子/饺子/烧烤/麻辣烫这类常见词 */
+  if(hit(['餐饮','美团','饿了么','外卖','肯德基','麦当劳','星巴克','瑞幸','咖啡','餐厅','饭店','food','奶茶','烧烤','火锅',
+          '面馆','拉面','米线','米粉','粉店','粥','包子','饺子','馄饨','麻辣烫','冒菜','香锅','快餐','食堂','小吃',
+          '汉堡','披萨','寿司','料理','烤肉','串串','早茶','茶餐厅','甜品','蛋糕','面包','水果','超市生鲜'])) return 'e1';
+  /* 交通 */
+  if(hit(['地铁','公交','滴滴','打车','出租车','高铁','火车','机票','航空','加油','停车','ETC','共享单车','哈啰','青桔',
+          '车费','过路费','油费','充电桩','网约车','曹操','T3出行'])) return 'e2';
+  /* 购物 */
+  if(hit(['京东','淘宝','天猫','拼多多','超市','便利店','商场','购物','唯品会','苏宁','小米','苹果','服饰','优衣库',
+          '沃尔玛','家乐福','永辉','盒马','山姆','罗森','全家','7-11','便利蜂','名创优品','无印良品','洗衣液','日用品'])) return 'e3';
+  /* 娱乐 */
+  if(hit(['电影','游戏','视频','音乐','娱乐','剧本','KTV','演出','门票','腾讯视频','爱奇艺','B站','哔哩',
+          'steam','影院','livehouse','演唱会','展览','密室'])) return 'e4';
+  /* 居住 */
+  if(hit(['房租','物业','水费','电费','燃气','租金','住房','链家','自如','取暖','宽带','维修','家政'])) return 'e5';
+  /* 医疗 */
+  if(hit(['医院','药','诊所','挂号','体检','医疗','口腔','眼科','牙科','药店','大药房','门诊','疫苗'])) return 'e6';
+  /* 学习 */
+  if(hit(['书店','图书','课程','学费','教育','培训','得到','知乎','当当','文具','考试','网课'])) return 'e7';
+  /* 人情 */
+  if(hit(['红包','礼','喜','寿','转账给','份子','随礼','红包发出'])) return 'e8';
+  /* 通讯 */
+  if(hit(['话费','流量','充值','中国移动','中国联通','中国电信','宽带费'])) return 'e9';
+  /* 收入 */
   if(hit(['工资','薪','奖金'])) return 'i1';
   if(hit(['兼职','劳务','稿费'])) return 'i2';
   if(hit(['理财','基金','收益','利息','零钱通'])) return 'i3';
@@ -625,29 +833,41 @@ function mapWxCategory(tradeType, counterparty, product){
   return 'e10';
 }
 
-function parseWxBill(text){
-  /* 去 BOM */
+/* 把 CSV 文本切成「行数组」，与 xlsx 的输出格式统一 */
+function csvTextToRows(text){
   text = text.replace(/^\uFEFF/, '');
   var lines = text.split(/\r\n|\n|\r/);
+  var rows = [];
+  for(var i = 0; i < lines.length; i++){
+    rows.push(parseCsvLine(lines[i]));
+  }
+  return rows;
+}
+
+/* 核心：从「行数组」里抽出微信账单记录
+   入参 rows 是二维数组（CSV 和 xlsx 都转成这个） */
+function parseWxBillRows(rows){
   var headerIdx = -1;
-  for(var i=0;i<Math.min(lines.length,40);i++){
-    if(lines[i].indexOf('交易时间') !== -1 && lines[i].indexOf('收/支') !== -1){
+  for(var i = 0; i < Math.min(rows.length, 40); i++){
+    var joined = (rows[i] || []).join('|');
+    if(joined.indexOf('交易时间') !== -1 && joined.indexOf('收/支') !== -1){
       headerIdx = i; break;
     }
   }
-  if(headerIdx === -1) return {ok:false, err:'没找到表头。确认导出的是「微信支付账单」CSV 文件。'};
+  if(headerIdx === -1){
+    return {ok:false, err:'没找到表头（需要含「交易时间」和「收/支」的行）。确认是微信支付账单。'};
+  }
 
-  var header = parseCsvLine(lines[headerIdx]).map(function(h){
-    return h.replace(/^\uFEFF/,'').replace(/\s/g,'');
+  var header = (rows[headerIdx] || []).map(function(h){
+    return String(h || '').replace(/^\uFEFF/, '').replace(/\s/g, '');
   });
   function col(names){
-    for(var n=0;n<names.length;n++){
+    for(var n = 0; n < names.length; n++){
       var idx = header.indexOf(names[n]);
       if(idx !== -1) return idx;
     }
-    /* 模糊匹配 */
-    for(var k=0;k<header.length;k++){
-      for(var n2=0;n2<names.length;n2++){
+    for(var k = 0; k < header.length; k++){
+      for(var n2 = 0; n2 < names.length; n2++){
         if(header[k].indexOf(names[n2]) !== -1) return k;
       }
     }
@@ -666,36 +886,39 @@ function parseWxBill(text){
     note:    col(['备注'])
   };
   if(C.time === -1 || C.amount === -1 || C.io === -1){
-    return {ok:false, err:'缺少必要列（交易时间 / 收/支 / 金额）。'};
+    return {ok:false, err:'缺少必要列（交易时间 / 收/支 / 金额）。当前表头：' + header.slice(0,8).join('、')};
   }
 
   var parsed = [];
-  for(var r=headerIdx+1; r<lines.length; r++){
-    var line = lines[r];
-    if(!line || !line.trim()) continue;
-    var f = parseCsvLine(line);
-    var ioTxt = (f[C.io]||'').replace(/\s/g,'');
-    if(ioTxt.indexOf('收入')===-1 && ioTxt.indexOf('支出')===-1) continue; /* 跳过空白/汇总行 */
-    var timeRaw = (f[C.time]||'').trim();
+  for(var r = headerIdx + 1; r < rows.length; r++){
+    var f = rows[r] || [];
+    if(!f.length) continue;
+    var ioTxt = String(f[C.io] || '').replace(/\s/g, '');
+    if(ioTxt.indexOf('收入') === -1 && ioTxt.indexOf('支出') === -1) continue;
+    var timeRaw = String(f[C.time] || '').trim();
     var m = timeRaw.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
     if(!m) continue;
     var date = m[1]+'-'+pad(+m[2])+'-'+pad(+m[3]);
     var hm = timeRaw.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
     var ts = new Date(+m[1], +m[2]-1, +m[3], hm?+hm[1]:12, hm?+hm[2]:0, hm&&hm[3]?+hm[3]:0).getTime();
 
-    var status = (f[C.status]||'').trim();
+    var status = String(f[C.status] || '').trim();
     var isRefund = /已全额退款|已退款|退款成功/.test(status);
-    var type = ioTxt.indexOf('收入')!==-1 ? 'income' : 'expense';
-    var tradeType = (f[C.type]||'').trim();
-    var who = (f[C.who]||'').trim();
-    var prod = (f[C.prod]||'').trim();
-    var note = (f[C.note]||'').trim();
+    var type = ioTxt.indexOf('收入') !== -1 ? 'income' : 'expense';
+    var tradeType = String(f[C.type] || '').trim();
+    var who = String(f[C.who] || '').trim();
+    var prod = String(f[C.prod] || '').trim();
+    var note = String(f[C.note] || '').trim();
 
-    /* 转账/信用卡还款/理财通 这类不计入收支
-     注意：收款方是「公司财务」之类的工资转账不能算中性，要看商品/备注 */
-    var isNeutral = /信用卡还款|亲情卡|零钱提现|零钱充值|理财通|买入|卖出/.test(tradeType)
-                 || /信用卡还款/.test(who)
-                 || (/^转账$/.test(tradeType) && !/工资|薪|奖金|劳务|报销/.test(prod + note + who));
+    /* 判断是否「不计入收支」：
+       1) 资金在自己名下腾挪 —— 信用卡还款、零钱提现/充值、理财买卖，一律不计入
+       2) 转给别人（支出）—— 多是借钱/还钱，不计入消费，避免虚增支出
+       3) 别人转给你（收入）—— 钱确实进来了，算收入，否则用户会觉得钱不见了 */
+    var isSelfTransfer = /信用卡还款|亲情卡|零钱提现|零钱充值|理财通|买入|卖出/.test(tradeType)
+                      || /信用卡还款/.test(who);
+    var isOutTransfer = /^转账$/.test(tradeType) && type === 'expense'
+                      && !/工资|薪|奖金|劳务|报销/.test(prod + note + who);
+    var isNeutral = isSelfTransfer || isOutTransfer;
     var recType = isNeutral ? 'none' : type;
 
     var catId;
@@ -716,16 +939,60 @@ function parseWxBill(text){
     var finalNote = (prod || who || note).replace(/\s+/g,' ').trim();
     if(finalNote.length > 20) finalNote = finalNote.slice(0,20);
 
-    var orderNo = (f[C.orderNo]||'').trim().replace(/^["']|["']$/g,'').replace(/\s/g,'');
+    var orderNo = String(f[C.orderNo] || '').trim().replace(/^["']|["']$/g,'').replace(/\s/g,'');
     parsed.push({
       wxKey: orderNo || ('wx'+ts+f[C.amount]),
       date: date, ts: ts, type: recType,
       catId: catId, amount: parseMoney(f[C.amount]),
       note: finalNote, refunded: isRefund,
-      raw: {tradeType:tradeType, who:who, status:status, pay:(f[C.pay]||'').trim()}
+      raw: {tradeType:tradeType, who:who, status:status, pay:String(f[C.pay]||'').trim()}
     });
   }
   return {ok:true, rows:parsed, headerIdx:headerIdx};
+}
+
+/* 统一入口：CSV 文本 或 xlsx 二进制，都能进来 */
+async function parseAnyBillFile(file){
+  var name = (file.name || '').toLowerCase();
+
+  if(/\.(xlsx|xlsm)$/.test(name)){
+    var buf = await file.arrayBuffer();
+    var rows = await readXlsxRows(buf);
+    return parseWxBillRows(rows);
+  }
+
+  if(/\.xls$/.test(name)){
+    return {ok:false, err:'这是旧版 .xls 格式，浏览器解不了。用 Excel 打开后「另存为」.xlsx，或者直接另存为 .csv 再导入。'};
+  }
+
+  /* CSV / TXT */
+  var text = await readFileAsText(file);
+  return parseWxBillRows(csvTextToRows(text));
+}
+
+/* 读文本文件，自动处理编码（微信的 CSV 有时是 GBK） */
+function readFileAsText(file){
+  return new Promise(function(resolve, reject){
+    var rd = new FileReader();
+    rd.onload = function(){
+      var text = String(rd.result);
+
+      /* 如果 UTF-8 读出来有大量替换字符，说明是 GBK，重读一次 */
+      var badCount = (text.match(/\uFFFD/g) || []).length;
+      if(badCount > 3){
+        var rd2 = new FileReader();
+        rd2.onload = function(){
+          resolve(String(rd2.result));
+        };
+        rd2.onerror = function(){ resolve(text); };
+        rd2.readAsText(file, 'GBK');
+        return;
+      }
+      resolve(text);
+    };
+    rd.onerror = function(){ reject(new Error('文件读取失败')); };
+    rd.readAsText(file, 'UTF-8');
+  });
 }
 
 function openImport(){
@@ -744,21 +1011,29 @@ function openImport(){
     + '<b style="color:var(--ink)">微信 → 我 → 服务 → 钱包 → 账单</b><br>'
     + '右上角「···」→ 账单下载 → 用于个人对账<br>'
     + '选时间 → 填邮箱 → 验证身份<br>'
-    + '邮件收压缩包，解压后拿 CSV 导进来</div>'
-    + '<div id="imStatus" style="color:var(--ink3)">支持微信支付账单 CSV，自动按交易单号去重。</div>'
+    + '邮件收到压缩包，解压出文件直接导入</div>'
+    + '<div id="imStatus" style="color:var(--ink3)">'
+    + '<b style="color:var(--ink)">Excel 和 CSV 都支持</b>，自动按交易单号去重。<br>'
+    + '<span style="color:var(--ink3)">.xlsx / .xlsm / .csv / .txt 都可以</span></div>'
     + '</div>'
-    + '<input type="file" id="imFile" accept=".csv,.txt,text/csv" style="display:none">';
+    + '<input type="file" id="imFile" accept=".xlsx,.xlsm,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" style="display:none">';
   boxEl.insertBefore(wrap, document.getElementById('dlgBtns'));
 
   document.getElementById('imFile').onchange=function(e){
     var f=e.target.files[0]; if(!f) return;
-    var rd=new FileReader();
-    rd.onload=function(){
-      var res = parseWxBill(String(rd.result));
-      if(!res.ok){ document.getElementById('imStatus').innerHTML='<span style="color:var(--red)">'+res.err+'</span>'; return; }
+    var st=document.getElementById('imStatus');
+    st.innerHTML='<span style="color:var(--ink3)">正在读取 '+f.name+'…</span>';
+
+    parseAnyBillFile(f).then(function(res){
+      if(!res.ok){
+        st.innerHTML='<span style="color:var(--red)">'+res.err+'</span>';
+        return;
+      }
+      st.innerHTML='<span style="color:var(--mint-d)">读到 '+res.rows.length+' 条流水</span>';
       confirmImport(res.rows, f.name);
-    };
-    rd.readAsText(f, 'UTF-8');
+    }).catch(function(err){
+      st.innerHTML='<span style="color:var(--red)">读取失败：'+(err && err.message ? err.message : err)+'</span>';
+    });
   };
   document.getElementById('imPick').onclick=function(){ document.getElementById('imFile').click(); };
   document.getElementById('imCancel').onclick=function(){ wrap.remove(); boxEl.style.width=''; closeDlg(null); };
