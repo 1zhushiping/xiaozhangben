@@ -208,20 +208,38 @@ function bindSeg(){
   });
 }
 
-/* ---------- 我的 + 小组件预览 ---------- */
+/* ---------- 我的 ---------- */
 function renderMine(){
   var total=S.records.length;
-  var html='<div class="mine-list paper-card">'
+
+  /* 本月小结：三块数字，一眼看清 */
+  var ym=curMonth();
+  var mRecs=recordsOfMonth(ym);
+  var mExp=sumBy(mRecs,'expense');
+  var mInc=sumBy(mRecs,'income');
+  var days=new Set(mRecs.filter(function(r){return r.type==='expense';}).map(function(r){return r.date;})).size;
+  var avg = days>0 ? Math.round(mExp/days) : 0;
+  var left = S.budget>0 ? S.budget-mExp : 0;
+
+  var html='<div class="mine-sum paper-card"><div class="ms-row">'
+    + '<div class="ms-i"><div class="k">本月支出</div><div class="v">¥'+fmt(mExp)+'</div></div>'
+    + '<div class="ms-i"><div class="k">本月收入</div><div class="v" style="color:var(--mint-d)">¥'+fmt(mInc)+'</div></div>'
+    + '<div class="ms-i"><div class="k">日均</div><div class="v">¥'+fmt(avg)+'</div></div>'
+    + '</div>'
+    + (S.budget>0
+        ? '<div class="ms-bud"><div class="tx"><span>预算剩余</span><span class="'+(left<0?'over':'')+'">'
+          + (left<0?'超支 ¥'+fmt(-left):'¥'+fmt(left)) + '</span></div>'
+          + '<div class="track"><div class="fill'+(mExp/S.budget>0.9?' warn':'')+'" style="width:'
+          + Math.min(100,Math.round(mExp/S.budget*100))+'%"></div></div></div>'
+        : '')
+    + '</div>';
+
+  html+='<div class="mine-list paper-card">'
     + '<div class="mi" id="setBudget"><div class="mic">🎯</div><div class="mit">本月预算</div>'
     + '<div class="miv">'+(S.budget>0?'¥'+fmt(S.budget):'未设置')+'</div><div class="arw">›</div></div>'
     + '<div class="mi" id="setCats"><div class="mic">🏷</div><div class="mit">分类管理</div>'
     + '<div class="miv">'+(S.cats.expense.length+S.cats.income.length+S.cats.none.length)+' 个</div><div class="arw">›</div></div>'
     + '</div>';
-
-  /* 小组件 */
-  html+='<div class="wg-sec"><div class="wg-h"><h4>桌面小组件</h4><span>今日花费 + 最近几笔</span></div>'
-    + '<div class="wg-wall">' + widgetHTML() + '</div>'
-    + '<div class="wg-note">小 / 中 / 大 三种尺寸</div></div>';
 
   html+='<div class="mine-list paper-card" style="margin-top:16px">'
     + '<div class="mi" id="importWx"><div class="mic" style="background:#E9F7F0">🔄</div>'
@@ -232,25 +250,12 @@ function renderMine(){
     + '<div class="mit" style="color:var(--red)">清空所有数据</div><div class="arw">›</div></div>'
     + '</div>';
 
-  /* 同步说明 */
-  html+='<div class="tip" style="text-align:left;background:rgba(255,253,248,.6);border-radius:12px;padding:12px 14px;margin:14px 18px">'
-    + '<b style="color:var(--ink);font-size:11.5px">关于「同步」的实话</b><br><br>'
-    + '微信没有开放个人账单的实时接口，任何 App 都读不到你钱包里的流水。<br>'
-    + '唯一可行的路是导入微信导出的账单文件：<br><br>'
-    + '微信 → 我 → 服务 → 钱包 → 账单 → 右上角「···」→ 账单下载<br>'
-    + '→ 选「用于个人对账」→ 选时间范围 → 填邮箱 → 验证身份<br>'
-    + '→ 邮件里收文件（Excel 或 CSV 都行）<br>'
-    + '（压缩包解压密码会发到「微信支付」公众号）<br><br>'
-    + '单次最多几个月，想看一整年就分几次导，重复导入不会重复记账。'
-    + '</div>';
-
   html+='<div class="mine-list paper-card">'
     + '<div class="mi"><div class="mic">🔒</div><div class="mit">数据存储</div><div class="miv">仅本机</div></div>'
     + '<div class="mi"><div class="mic">📦</div><div class="mit">小账本</div><div class="miv">v1.0</div></div>'
     + '</div>';
 
-  html+='<div class="tip">所有账目只留在这台设备的本地存储里，<br>不上传、不联网。<br>'
-    + '账目与小组件通过 App Group 共享同一份数据。</div>';
+  html+='<div class="tip">所有账目只留在这台设备的本地存储里，<br>不上传、不联网。</div>';
 
   var sc=document.getElementById('scroller');
   sc.innerHTML=html;
@@ -259,69 +264,6 @@ function renderMine(){
   document.getElementById('importWx').onclick=openImport;
   document.getElementById('exportCsv').onclick=exportCsv;
   document.getElementById('clearAll').onclick=clearAll;
-}
-
-function widgetHTML(){
-  var tdy=todayStr();
-  var todayRecs=S.records.filter(function(r){ return r.date===tdy; });
-  var todayExp=sumBy(todayRecs,'expense');
-  var ym=curMonth();
-  var mExp=sumBy(recordsOfMonth(ym),'expense');
-  var rec=S.records.filter(function(r){ return r.type!=='none'; }).sort(function(a,b){
-    if(a.date===b.date) return b.ts-a.ts; return a.date<b.date?1:-1;
-  }).slice(0,3);
-  var A=amountSplit(todayExp);
-  var monPct = S.budget>0 ? Math.min(100,Math.round(mExp/S.budget*100)) : 0;
-
-  function ri(r){
-    var c=catById(r.type,r.catId);
-    var sign = r.type==='expense'?'':(r.type==='income'?'+':'');
-    var cls = r.type==='income'?' inc':'';
-    return '<div class="wg-ri"><div class="e">'+c.icon+'</div><div class="n">'+esc(c.name)+'</div>'
-      + '<div class="a'+cls+'">'+sign+'¥'+fmt(r.amount)+'</div></div>';
-  }
-  var listHtml = rec.length ? rec.map(ri).join('')
-    : '<div class="wg-ri"><div class="n" style="color:var(--ink3)">今天还没有记录</div></div>';
-
-  var out='';
-  /* 小号 */
-  out+='<div class="wg wg-s">'
-    + '<div class="zl" style="flex:1;display:flex;flex-direction:column;justify-content:space-between;width:100%">'
-    +   '<div><div class="wg-hd"><span class="lb">今日支出</span><span class="mc">'+ (+tdy.split('-')[1])+'/'+(+tdy.split('-')[2]) +'</span></div>'
-    +     '<div class="wg-amt" style="margin-top:9px"><span class="c">¥</span><span class="v">'+A.i+'</span><span class="d">.'+A.f+'</span></div>'
-    +     '<div class="wg-sub">'+todayRecs.length+' 笔记录</div></div>'
-    +   '<div><div class="tx" style="display:flex;justify-content:space-between;font-size:8.5px;color:var(--ink2);margin-bottom:4px">'
-    +     '<span>本月 ¥'+fmtShort(mExp)+'</span><span>'+(S.budget>0?monPct+'%':'—')+'</span></div>'
-    +     '<div class="tk" style="height:4px;border-radius:3px;background:#EDE3D1;overflow:hidden">'
-    +     '<div class="fl" style="height:100%;background:var(--mint);border-radius:3px;width:'+monPct+'%"></div></div></div>'
-    + '</div>'
-    + '</div>';
-  /* 中号 */
-  out+='<div class="wg wg-m">'
-    + '<div class="zl" style="flex:none;width:132px;display:flex;flex-direction:column;justify-content:space-between">'
-    +   '<div><div class="wg-hd"><span class="lb">今日支出</span></div>'
-    +   '<div class="wg-amt m" style="margin-top:9px"><span class="c">¥</span><span class="v">'+A.i+'</span><span class="d">.'+A.f+'</span></div>'
-    +   '<div class="wg-sub">'+todayRecs.length+' 笔 · '+weekday(tdy)+'</div></div>'
-    +   '<div class="wg-bud"><div class="tx"><span>本月预算</span><span>'+(S.budget>0?monPct+'%':'未设')+'</span></div>'
-    +   '<div class="tk" style="margin-top:3px"><div class="fl" style="width:'+monPct+'%"></div></div></div>'
-    + '</div>'
-    + '<div class="vdiv"></div>'
-    + '<div class="wg-recent"><div class="rh">最近记录</div>'+listHtml+'</div>'
-    + '</div>';
-  /* 大号 */
-  out+='<div class="wg wg-l">'
-    + '<div class="zl"><div class="wg-today">'
-    +   '<div><div class="wg-hd"><span class="lb">今日支出</span></div>'
-    +   '<div class="wg-amt m" style="margin-top:7px"><span class="c">¥</span><span class="v">'+A.i+'</span><span class="d">.'+A.f+'</span></div>'
-    +   '<div class="wg-sub">'+todayRecs.length+' 笔 · '+weekday(tdy)+'</div></div>'
-    +   '<div style="text-align:right"><div class="wg-hd" style="justify-content:flex-end"><span class="lb">本月</span></div>'
-    +   '<div class="wg-amt" style="margin-top:7px;justify-content:flex-end"><span class="c" style="font-size:11px">¥</span><span class="v" style="font-size:22px">'+fmt(mExp)+'</span></div></div>'
-    + '</div></div>'
-    + '<div class="zl" style="margin-top:10px;border-top:1px dashed rgba(60,51,43,.10);padding-top:8px">'
-    +   '<div class="rh">最近记录</div>'+listHtml
-    + '</div>'
-    + '</div>';
-  return out;
 }
 
 var topbar=document.getElementById('topbar');
@@ -1127,7 +1069,8 @@ function loadDemo(){
     return d;
   }
   function push(d,type,cat,amt,note){
-    if(d.getFullYear() !== now.getFullYear() || d.getMonth() !== now.getMonth()) return;
+    /* 不去按月份过滤：往前推的日期可能落到上月，
+       保留下来，用户切到上月也能看到，数据更完整 */
     S.records.push({
       id:'d'+d.getTime()+Math.floor(Math.random()*999),
       date:d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()),
@@ -1144,14 +1087,14 @@ function loadDemo(){
   push(daysAgo(1, 12,20), 'expense','e1', 2800, '麻辣烫');
   /* 前天 3 笔（含一笔收入） */
   push(daysAgo(2, 21,0),  'expense','e4', 6800, '电影票两张');
-  push(daysAgo(2, 10,0),  'income','i2', 420000,'周末兼职');
+  push(daysAgo(2, 10,0),  'income','i2', 28000, '周末兼职');
   push(daysAgo(2, 20,30), 'expense','e1', 8600, '和朋友吃火锅');
-  /* 更早的零散记录，超出本月会自动跳过 */
+  /* 更早的零散记录，可能落到上月，保留下来 */
   push(daysAgo(4, 9,15),  'expense','e6', 4500, '感冒药');
   push(daysAgo(4, 14,0),  'none','n1', 50000, '转给爸妈');
   push(daysAgo(6, 16,20), 'expense','e5', 280000,'房租');
   push(daysAgo(7, 13,0),  'expense','e7', 12800,'技术书两本');
-  push(daysAgo(8, 19,30), 'income','i4', 20000, '生日红包');
+  push(daysAgo(8, 19,30), 'income','i4', 6600,  '生日红包');
   push(daysAgo(10,15,10), 'expense','e8', 30000, '同事结婚随礼');
   push(daysAgo(12,21,15), 'expense','e4', 9900, '剧本杀');
   push(daysAgo(14,14,0),  'expense','e3', 4500, '拖鞋');
