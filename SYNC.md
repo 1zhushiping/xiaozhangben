@@ -32,14 +32,24 @@ node sync.js
 
 **手动 `git push` 有三个坑，脚本全帮你绕开了：**
 
-### 坑 1：app.js 改了但手机还是旧界面
+### 坑 1：改了代码但手机还是旧界面
 
 Service Worker 会把资源缓存在手机上。`VERSION` 不变的话，浏览器认为没更新，一直用旧缓存。
 
-脚本会自动检测：
+脚本会自动检测哪些文件改动需要换版本：
+
+| 改了这些 | 处理 |
+|---|---|
+| `app.js`、`index.html` | 自动递增 VERSION |
+| `manifest.json`、任意图标 | 自动递增 VERSION（缓存清单要重新预缓存） |
+| `docs/sw.js` 自己 | 不用换（SW 文件本身不走缓存） |
+
+输出长这样：
 
 ```
-app.js 有改动，缓存版本 xzb-v1 → xzb-v2
+[2] 检查缓存版本
+  ✓ 缓存版本 xzb-v4 → xzb-v5
+      触发原因：docs/icon-512.png、docs/manifest.json
 ```
 
 ### 坑 2：git 必须走对的代理
