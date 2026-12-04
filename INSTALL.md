@@ -187,5 +187,5 @@ open XiaoZhangBen.xcodeproj
 ├── .github/workflows/
 │   └── build-ipa.yml             B 路线：云端编译 IPA
 ├── install-to-iphone.bat         B 路线：Windows 签名安装助手
-└── 小账本.html                   单文件版（双击就能用，适合电脑上看）
+└── ledger-standalone.html        单文件版（双击就能用，适合电脑上看）
 ```
