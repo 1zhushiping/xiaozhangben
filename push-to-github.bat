@@ -41,34 +41,42 @@ set "HAS_REMOTE="
 git remote get-url origin >nul 2>nul
 if not errorlevel 1 set "HAS_REMOTE=1"
 
-if not defined HAS_REMOTE (
-  echo  请输入你的 GitHub 用户名（不是邮箱，是网址里那个）：
-  echo.
-  set /p GHUSER="  > "
+if defined HAS_REMOTE goto :remote_ready
 
-  if not defined GHUSER (
-    echo.
-    echo  [!] 没输入用户名，退出。
-    pause
-    exit /b 1
-  )
+echo  请输入你的 GitHub 用户名（不是邮箱，是网址里那个）：
+echo.
+set /p GHUSER="请输入用户名: "
 
+if not defined GHUSER (
   echo.
-  echo  将添加远端：
-  echo    https://github.com/!GHUSER!/%REPO%.git
-  echo.
-  echo  请确认你在 GitHub 上已经建好了这个仓库（public，不要勾选 README）。
+  echo  [!] 没输入用户名，直接退出。
+  echo      也可以不用这个脚本，手动敲两行命令：
+  echo        git remote add origin https://github.com/你的用户名/xiaozhangben.git
+  echo        git push -u origin main
   echo.
   pause
-
-  git remote add origin "https://github.com/!GHUSER!/%REPO%.git"
-  if errorlevel 1 (
-    echo.
-    echo  [!] 添加远端失败
-    pause
-    exit /b 1
-  )
+  exit /b 1
 )
+
+echo.
+echo  将添加远端：
+echo    https://github.com/%GHUSER%/%REPO%.git
+echo.
+echo  请确认你在 GitHub 上已经建好了这个仓库（Public，且不要勾选 Add a README）。
+echo.
+pause
+
+git remote add origin "https://github.com/%GHUSER%/%REPO%.git"
+if errorlevel 1 (
+  echo.
+  echo  [!] 添加远端失败。可能是这个远端已经存在。
+  echo      删掉重来：git remote remove origin
+  echo.
+  pause
+  exit /b 1
+)
+
+:remote_ready
 
 echo.
 echo  [1/3] 远端已配置：
