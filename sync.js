@@ -120,7 +120,7 @@ function detectProxy() {
 }
 
 /* ---------- 检查线上是否可用 ---------- */
-function probe(url, proxyUrl) {
+function probe(url, proxyUrl, bustCache = false) {
   // Windows 下 /dev/null 不可用，curl 会报 "client returned ERROR on write"
   const nullDev = os.platform() === 'win32' ? 'NUL' : '/dev/null';
   const args = [
@@ -132,6 +132,13 @@ function probe(url, proxyUrl) {
   ];
   if (proxyUrl) {
     args.push('-x', proxyUrl);
+  }
+  if (bustCache) {
+    // GitHub Pages 有 CDN 缓存，命中缓存时会拿到旧内容，误判为「已同步」。
+    // 加时间戳 + no-cache 头绕过去。
+    args.push('-H', 'Cache-Control: no-cache');
+    args.push('-H', 'Pragma: no-cache');
+    url += (url.includes('?') ? '&' : '?') + '_t=' + Date.now();
   }
 
   const r = spawnSync('curl', args.concat([url]), {
@@ -145,6 +152,21 @@ function probe(url, proxyUrl) {
 
   const err = (r.stderr || '').toString().trim().slice(0, 140);
   return { code: 0, ok: false, err };
+}
+
+/* ---------- 取线上文件内容（防缓存） ---------- */
+function fetchText(url, proxyUrl) {
+  const args = ['-sS', '--max-time', '25', '-L'];
+  if (proxyUrl) args.push('-x', proxyUrl);
+  args.push('-H', 'Cache-Control: no-cache');
+  args.push('-H', 'Pragma: no-cache');
+  const busted = url + (url.includes('?') ? '&' : '?') + '_t=' + Date.now();
+  const r = spawnSync('curl', args.concat([busted]), {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 30000,
+  });
+  return r.status === 0 ? (r.stdout || '') : null;
 }
 
 /* ---------- 主流程 ---------- */
@@ -231,11 +253,24 @@ async function main() {
 
   if (checkOnly) {
     step(4, '线上状态');
-    const r = probe(SITE, proxy && proxy.url);
-    if (r.code === 200) ok(`线上可访问（200）：${SITE}`);
+    const localVer = (fs.readFileSync(SW_JS, 'utf8').match(/const VERSION = ['"]([^'"]+)['"]/) || [])[1] || '';
+    const r = probe(SITE, proxy && proxy.url, true);
+    if (r.code === 200) ok(`线上可访问（200）`);
     else bad(`线上异常（${r.code}）${r.err ? '：' + r.err : ''}`);
+
+    const txt = fetchText(SITE + 'sw.js', proxy && proxy.url);
+    const remoteVer = txt ? (txt.match(/const VERSION = ['"]([^'"]+)['"]/) || [])[1] || '' : '';
+    if (remoteVer === localVer) {
+      ok(`缓存版本 ${localVer}（与本地一致）`);
+    } else {
+      bad(`缓存版本：线上 ${remoteVer || '未知'} / 本地 ${localVer}`);
+      say(C.dim + '    线上比本地旧，重新跑一次 node sync.js 推送' + C.reset);
+    }
+
     say('');
-    process.exit(0);
+    say('  ' + SITE);
+    say('');
+    process.exit(remoteVer === localVer && r.code === 200 ? 0 : 1);
   }
 
   if (!status) {
@@ -292,17 +327,23 @@ async function main() {
 
   /* --- 等构建 --- */
   step(6, '等 Pages 构建');
+  const localVer = (fs.readFileSync(SW_JS, 'utf8').match(/const VERSION = ['"]([^'"]+)['"]/) || [])[1] || '';
   let built = false;
-  for (let i = 1; i <= 8; i++) {
+  for (let i = 1; i <= 10; i++) {
     await sleep(6000);
-    const r = probe(SITE + 'index.html', proxy && proxy.url);
     process.stdout.write(C.dim + `  第 ${i} 次检查… ` + C.reset);
-    if (r.code === 200) {
-      say(C.green + '可以访问' + C.reset);
+    const txt = fetchText(SITE + 'sw.js', proxy && proxy.url);
+    if (txt === null) {
+      say(C.dim + '拿不到内容' + C.reset);
+      continue;
+    }
+    const remoteVer = (txt.match(/const VERSION = ['"]([^'"]+)['"]/) || [])[1] || '';
+    if (remoteVer === localVer) {
+      say(C.green + `版本一致（${remoteVer}）` + C.reset);
       built = true;
       break;
     }
-    say(C.dim + `未就绪（${r.code}）` + C.reset);
+    say(C.dim + `线上还是 ${remoteVer || '旧内容'}，本地是 ${localVer}` + C.reset);
   }
 
   /* --- 最终验证 --- */
@@ -316,23 +357,36 @@ async function main() {
   ];
   let allOk = true;
   for (const [name, url] of targets) {
-    const r = probe(url, proxy && proxy.url);
+    const r = probe(url, proxy && proxy.url, true);
     if (r.code === 200) ok(`${name.padEnd(10)} 200`);
     else { bad(`${name.padEnd(10)} ${r.code}`); allOk = false; }
   }
 
+  // 内容级校验：线上版本号必须和本地一致，否则手机还会读旧缓存
+  if (built) ok(`缓存版本  ${localVer}（与本地一致）`);
+  else {
+    bad(`缓存版本  线上未更新到 ${localVer}`);
+    allOk = false;
+  }
+
   say('');
   say(C.bold + '  ================================================' + C.reset);
-  if (allOk || built) {
+  if (allOk) {
     say(C.bold + C.green + '    同步完成' + C.reset);
-  } else {
-    say(C.bold + C.yellow + '    已推送，但线上还没就绪' + C.reset);
+  } else if (built) {
+    say(C.bold + C.yellow + '    已推送，但部分资源未就绪' + C.reset);
     say('    再等 1~2 分钟，或运行：node sync.js --check');
+  } else {
+    say(C.bold + C.yellow + '    已推送，Pages 还在构建' + C.reset);
+    say('    通常再过 1~2 分钟就好，用 node sync.js --check 复查');
   }
   say(C.bold + '  ================================================' + C.reset);
   say('');
   say('  手机地址：' + C.blue + C.bold + SITE + C.reset);
-  say(C.dim + '  改了 app.js 的话，手机上要关掉重开一次（或等后台刷新）才会用新版本' + C.reset);
+  if (built) {
+    say(C.dim + '  手机上如果还是旧界面：从桌面图标完全退出 App 再打开' + C.reset);
+    say(C.dim + '  （Service Worker 会检查到新版本并替换）' + C.reset);
+  }
   say('');
 }
 

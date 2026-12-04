@@ -10,7 +10,7 @@
  * ⚠️ 改了 app.js 记得把 VERSION 加一，否则老用户会一直用缓存里的旧代码。
  */
 
-const VERSION = 'xzb-v2';
+const VERSION = 'xzb-v3';
 const CACHE = VERSION;
 
 const CORE = [
