@@ -945,5 +945,4 @@ document.addEventListener('touchend', function(e){
   lastTouch = now;
 }, { passive: false });
 
-/* sync-test-marker-v2 */
 })();
