@@ -859,66 +859,77 @@ async function readXlsxRows(buf){
 /* 关键词 → 类别，带权重。
    权重 3 = 几乎确定（星巴克、地铁），2 = 比较可能，1 = 弱相关 */
 var CAT_RULES = {
-  e1: {  /* 餐饮 */
-    3: ['肯德基','麦当劳','星巴克','瑞幸','喜茶','奈雪','蜜雪冰城','海底捞','西贝','太二','必胜客','汉堡王',
-        '华莱士','老乡鸡','真功夫','吉野家','赛百味','德克士','呷哺','外婆家','绿茶餐厅','肯德基宅急送',
-        '美团外卖'],
-    2: ['餐饮','饭店','餐厅','外卖','食堂','快餐','小吃','面馆','拉面','米线','米粉','粉店','粥店','包子铺',
-        '饺子馆','馄饨','麻辣烫','冒菜','香锅','烧烤','烤肉','火锅','串串','汉堡','披萨','寿司','料理',
-        '茶餐厅','甜品','烘焙','蛋糕店','面包房','奶茶','咖啡','果切','生煎','小笼包','煎饼','卤味',
-        '里的面','的面','米粉店','砂锅','煲仔饭','盖浇饭','炒饭','烤鱼','小龙虾','饺子','包子'],
-    1: ['食品','饮料','零食','生鲜','水果','饿了么','food','cafe','coffee','tea','restaurant','bakery']
+  e1: {  /* 餐饮 —— 含真实账单里出现过的店名 */
+    3: ['肯德基','麦当劳','星巴克','瑞幸','luckin','喜茶','奈雪','蜜雪冰城','海底捞','西贝','太二',
+        '必胜客','汉堡王','华莱士','老乡鸡','真功夫','吉野家','赛百味','德克士','呷哺','外婆家',
+        '绿茶餐厅','肯德基宅急送','美团外卖','益禾堂','茶百道','古茗','书亦烧仙草','沪上阿姨',
+        '张亮麻辣烫','杨国福','缙云烧饼','沙县小吃','兰州拉面','魏家凉皮','华莱士'],
+    2: ['餐饮','饭店','餐厅','外卖','食堂','快餐','小吃','面馆','拉面','米线','米粉','粉店','粥店',
+        '包子铺','饺子馆','馄饨','麻辣烫','冒菜','香锅','烧烤','烤肉','火锅','串串','汉堡','披萨',
+        '寿司','料理','茶餐厅','甜品','烘焙','蛋糕','面包房','奶茶','咖啡','果切','生煎','小笼包',
+        '煎饼','卤味','里的面','的面','米粉店','砂锅','煲仔饭','盖浇饭','炒饭','烤鱼','小龙虾',
+        '饺子','包子','饮品','豆浆','油条','早点','饭团','轻食','沙拉','粥','美团','饿了么',
+        '自助餐','美食','餐饮核销','锅锅香','甜心','酒厂','饭店'],
+    1: ['食品','饮料','零食','生鲜','水果','饿了么','food','cafe','coffee','tea','restaurant','bakery',
+        '大学','学院','校园卡','高校']
   },
   e2: {  /* 交通 */
     3: ['滴滴出行','高德打车','T3出行','曹操出行','首汽约车','神州专车','哈啰','青桔','美团单车',
         '中国铁路','12306','东方航空','南方航空','国航','春秋航空','中国石化','中国石油','ETC',
-        '美团打车','美团单车'],
-    2: ['地铁','公交','出租车','网约车','高铁','火车','机票','航空','加油','停车','单车','车费','过路费',
-        '油费','充电桩','代驾','滴滴','打车','洗车','年检','车检'],
+        '美团打车'],
+    2: ['地铁','公交','出租车','网约车','高铁','火车','机票','航空','加油','停车','单车','车费',
+        '过路费','油费','充电桩','代驾','滴滴','打车','洗车','年检','车检','共享单车'],
     1: ['交通','出行','燃油','道路','运输','铁路','车']
   },
-  e3: {  /* 购物 */
-    3: ['京东','淘宝','天猫','拼多多','唯品会','苏宁易购','山姆','Costco','沃尔玛','家乐福','永辉','盒马',
-        '大润发','华润万家','物美','名创优品','无印良品','优衣库','宜家','小米之家','Apple Store',
-        '美团买菜','美团优选','多多买菜','叮咚买菜','朴朴','每日优鲜'],
-    2: ['超市','便利店','商场','购物','百货','罗森','全家','7-11','便利蜂','美宜佳','屈臣氏','丝芙兰',
-        '服饰','服装','鞋','包','日用品','洗护','纸巾','洗衣液','数码','电器','家具','家居','母婴','宠物'],
+  e3: {  /* 购物 —— 含网购平台、校园店、自动售货 */
+    3: ['京东','淘宝','天猫','拼多多','唯品会','苏宁易购','山姆','Costco','沃尔玛','家乐福','永辉',
+        '盒马','大润发','华润万家','物美','名创优品','无印良品','优衣库','宜家','小米之家',
+        'Apple Store','美团买菜','美团优选','多多买菜','叮咚买菜','朴朴','每日优鲜',
+        '抖音电商','抖音商城','小红书','得物','网易严选','华汇壹品','深邦智能柜',
+        '好想来','学友便利','便利','驿站'],
+    2: ['超市','便利店','商场','购物','百货','罗森','全家','7-11','便利蜂','美宜佳','屈臣氏',
+        '丝芙兰','服饰','服装','鞋','包','日用品','洗护','纸巾','洗衣液','数码','电器','家具',
+        '家居','母婴','宠物','眼镜','隐形眼镜','美瞳','卫衣','外套','耳饰','饰品','先购后付',
+        '自动售货','售货机'],
     1: ['淘宝','京东','商城','店铺','贸易','商贸','电子商务','买']
   },
   e4: {  /* 娱乐 */
     3: ['腾讯视频','爱奇艺','优酷','芒果TV','哔哩哔哩','B站','网易云音乐','QQ音乐','Steam','Netflix',
-        '猫眼电影','淘票票','万达影城','CGV'],
+        '猫眼电影','淘票票','万达影城','CGV','猫眼'],
     2: ['电影','影院','游戏','视频会员','音乐','娱乐','剧本杀','密室','KTV','演出','演唱会','门票',
-        '展览','话剧','livehouse','桌游','电竞','网吧'],
+        '展览','话剧','livehouse','桌游','电竞','网吧','接发','美发','理发','美容','app store','icloud'],
     1: ['娱乐','文化','传媒','票务','会员']
   },
   e5: {  /* 居住 */
     3: ['链家','自如','贝壳','我爱我家','国家电网','南方电网','燃气公司','自来水'],
-    2: ['房租','物业费','物业','水费','电费','燃气费','取暖费','供暖','租金','住房','宽带','维修',
-        '家政','保洁','装修','租房','押金'],
+    2: ['房租','物业费','物业','水费','电费','燃气费','取暖费','供暖','租金','住房','宽带',
+        '维修','家政','保洁','装修','租房','押金'],
     1: ['居住','房屋','中介']
   },
   e6: {  /* 医疗 */
-    3: ['医院','人民医院','中心医院','协和','三甲','挂号','大药房','老百姓大药房','益丰','一心堂','叮当快药'],
-    2: ['药','诊所','体检','医疗','口腔','牙科','眼科','门诊','疫苗','药店','医药','康复','住院','化验','中医'],
+    3: ['医院','人民医院','中心医院','协和','三甲','挂号','大药房','老百姓大药房','益丰','一心堂',
+        '叮当快药','视客眼镜'],
+    2: ['药','诊所','体检','医疗','口腔','牙科','眼科','门诊','疫苗','药店','医药','康复',
+        '住院','化验','中医'],
     1: ['健康','医学','卫生院','保健']
   },
-  e7: {  /* 学习 */
-    3: ['当当','得到','知乎盐选','扇贝','百词斩','新东方','学而思','猿辅导'],
-    2: ['书店','图书','课程','学费','教育','培训','文具','考试','网课','教材','辅导','驾校','培训班'],
+  e7: {  /* 学习 —— 含打印店、校园服务 */
+    3: ['当当','得到','知乎盐选','扇贝','百词斩','新东方','学而思','猿辅导','窝趣','云打印'],
+    2: ['书店','图书','课程','学费','教育','培训','文具','考试','网课','教材','辅导','驾校',
+        '培训班','打印','复印','文印'],
     1: ['学习','图书','出版','知识','教育']
   },
   e8: {  /* 人情 */
-    3: ['份子钱','随礼','红包'],
+    3: ['份子钱','随礼','红包','群收款'],
     2: ['礼金','礼物','礼品','结婚','喜宴','寿宴','满月','升学宴','花圈','奠仪','人情'],
     1: ['礼','庆','婚庆']
   },
-  e9: {  /* 通讯 */
-    3: ['中国移动','中国联通','中国电信','中国广电'],
-    2: ['话费','流量','宽带费','手机充值','运营商','充值'],
+  e9: {  /* 通讯 —— 含校园网费 */
+    3: ['中国移动','中国联通','中国电信','中国广电','湖北联通'],
+    2: ['话费','流量','宽带费','手机充值','运营商','充值','交费','网费'],
     1: ['通信','通讯','网络','电话']
   },
-  e10: { /* 其他 —— 兜底，不给关键词，靠扣分逻辑落到这里 */
+  e10: { /* 其他 —— 兜底，不给关键词 */
   }
 };
 
@@ -1238,6 +1249,22 @@ function parseWxBillRows(rows){
     return {ok:false, err:'没找到表头（需要含「交易时间」和「收/支」的行）。确认是微信支付账单。'};
   }
 
+  /* 读微信自己写在表头前的汇总行，用来对账：
+     「共452笔记录」「收入：66笔 10717.82元」「支出：355笔 7941.81元」「中性交易：31笔 8797.70元」
+     有了它就能告诉用户「我们的数字和微信差在哪」。 */
+  var official = { total:null, income:null, expense:null, neutral:null };
+  for(var q = 0; q < headerIdx; q++){
+    var line = (rows[q] || []).join(' ');
+    var mCount = line.match(/共\s*(\d+)\s*笔/);
+    if(mCount) official.total = parseInt(mCount[1], 10);
+    var mInc = line.match(/收入[:：]\s*(\d+)\s*笔\s*([\d.]+)\s*元/);
+    if(mInc) official.income = { count:parseInt(mInc[1],10), amount:Math.round(parseFloat(mInc[2])*100) };
+    var mExp = line.match(/支出[:：]\s*(\d+)\s*笔\s*([\d.]+)\s*元/);
+    if(mExp) official.expense = { count:parseInt(mExp[1],10), amount:Math.round(parseFloat(mExp[2])*100) };
+    var mNeu = line.match(/中性交易[:：]\s*(\d+)\s*笔\s*([\d.]+)\s*元/);
+    if(mNeu) official.neutral = { count:parseInt(mNeu[1],10), amount:Math.round(parseFloat(mNeu[2])*100) };
+  }
+
   var header = (rows[headerIdx] || []).map(function(h){
     return String(h || '').replace(/^\uFEFF/, '').replace(/\s/g, '');
   });
@@ -1275,12 +1302,36 @@ function parseWxBillRows(rows){
     if(!f.length) continue;
     var ioTxt = String(f[C.io] || '').replace(/\s/g, '');
     if(ioTxt.indexOf('收入') === -1 && ioTxt.indexOf('支出') === -1) continue;
+
+    /* 时间有两种可能：
+       1) 文本 "2026-12-04 13:33:43"（CSV，或 xlsx 里存成字符串）
+       2) Excel 序列号 46360.56508101852（xlsx 里存成数值，最常见）
+       ⚠️ 第二种不处理会导致整份账单 0 条，是「导入没反应」的根本原因。 */
     var timeRaw = String(f[C.time] || '').trim();
+    var ymd, hm;
+
     var m = timeRaw.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
-    if(!m) continue;
-    var date = m[1]+'-'+pad(+m[2])+'-'+pad(+m[3]);
-    var hm = timeRaw.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
-    var ts = new Date(+m[1], +m[2]-1, +m[3], hm?+hm[1]:12, hm?+hm[2]:0, hm&&hm[3]?+hm[3]:0).getTime();
+    if(m){
+      ymd = [+m[1], +m[2], +m[3]];
+      hm = timeRaw.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    } else if(/^\d{5}(\.\d+)?$/.test(timeRaw)){
+      /* Excel 序列号：以 1899-12-30 为第 0 天
+         （Excel 历史上把 1900 当闰年，所以基准日往前挪一天） */
+      var serial = parseFloat(timeRaw);
+      var ms = Math.round((serial - 25569) * 86400 * 1000);
+      var dObj = new Date(ms);
+      if(isNaN(dObj.getTime())) continue;
+      /* 注意要用 UTC 取值，否则时区会把日期推错一天 */
+      ymd = [dObj.getUTCFullYear(), dObj.getUTCMonth() + 1, dObj.getUTCDate()];
+      hm = [dObj.getUTCHours(), dObj.getUTCMinutes(), dObj.getUTCSeconds()];
+    } else {
+      continue;
+    }
+    if(!ymd || !ymd[0]) continue;
+
+    var date = ymd[0]+'-'+pad(ymd[1])+'-'+pad(ymd[2]);
+    var ts = new Date(ymd[0], ymd[1]-1, ymd[2],
+                      hm ? +hm[1] : 12, hm ? +hm[2] : 0, hm && hm[3] ? +hm[3] : 0).getTime();
 
     var status = String(f[C.status] || '').trim();
     var isRefund = /已全额退款|已退款|退款成功/.test(status);
@@ -1290,15 +1341,20 @@ function parseWxBillRows(rows){
     var prod = String(f[C.prod] || '').trim();
     var note = String(f[C.note] || '').trim();
 
-    /* 判断是否「不计入收支」：
-       1) 资金在自己名下腾挪 —— 信用卡还款、零钱提现/充值、理财买卖，一律不计入
-       2) 转给别人（支出）—— 多是借钱/还钱，不计入消费，避免虚增支出
-       3) 别人转给你（收入）—— 钱确实进来了，算收入，否则用户会觉得钱不见了 */
-    var isSelfTransfer = /信用卡还款|亲情卡|零钱提现|零钱充值|理财通|买入|卖出/.test(tradeType)
+    /* 判断是否「不计入收支」—— 以微信自己的口径为准。
+       真实账单实测：微信把「转账」「零钱提现」「理财通」「信用卡还款」等
+       全部归为「中性交易」，不计入收入和支出。
+       我们跟随这个口径，否则月度收入/支出会和微信对不上，
+       用户一看数字不对就不敢用了。
+
+       但留了出口：导入后可以手动把某笔改成收入/支出。 */
+    var isSelfTransfer = /信用卡还款|亲情卡|零钱提现|零钱充值|理财通|买入|卖出|转入零钱通|零钱通转出/.test(tradeType)
                       || /信用卡还款/.test(who);
-    var isOutTransfer = /^转账$/.test(tradeType) && type === 'expense'
-                      && !/工资|薪|奖金|劳务|报销/.test(prod + note + who);
-    var isNeutral = isSelfTransfer || isOutTransfer;
+    /* 转账：微信一律算中性。
+       例外：商品/备注里明显写了工资、奖金、劳务报酬的，算真实收入 */
+    var isPlainTransfer = /^转账$/.test(tradeType)
+                      && !/工资|薪|奖金|劳务|报销|稿费/.test(prod + note + who);
+    var isNeutral = isSelfTransfer || isPlainTransfer;
     var recType = isNeutral ? 'none' : type;
 
     var catId, catScore = 99, catReason = '';
@@ -1327,7 +1383,7 @@ function parseWxBillRows(rows){
       raw: {tradeType:tradeType, who:who, status:status, pay:String(f[C.pay]||'').trim()}
     });
   }
-  return {ok:true, rows:parsed, headerIdx:headerIdx};
+  return {ok:true, rows:parsed, headerIdx:headerIdx, official:official};
 }
 
 /* 统一入口：CSV 文本 或 xlsx 二进制，都能进来 */
@@ -1409,7 +1465,7 @@ function openImport(){
         return;
       }
       st.innerHTML='<span style="color:var(--mint-d)">读到 '+res.rows.length+' 条流水</span>';
-      confirmImport(res.rows, f.name);
+      confirmImport(res.rows, f.name, res.official);
     }).catch(function(err){
       st.innerHTML='<span style="color:var(--red)">读取失败：'+(err && err.message ? err.message : err)+'</span>';
     });
@@ -1418,7 +1474,7 @@ function openImport(){
   document.getElementById('imCancel').onclick=function(){ wrap.remove(); boxEl.style.width=''; closeDlg(null); };
 }
 
-function confirmImport(rows, fileName){
+function confirmImport(rows, fileName, official){
   var st=document.getElementById('imStatus');
   if(!rows.length){ st.innerHTML='<span style="color:var(--red)">文件里没有可识别的流水。</span>'; return; }
 
@@ -1443,12 +1499,53 @@ function confirmImport(rows, fileName){
   });
 
   function showSummary(aiNote){
+    /* 对账：拿微信自带的汇总数字和我们算的比，差在哪要说清楚 */
+    var recon = '';
+    if(official && (official.expense || official.income)){
+      var myExp = exp, myInc = inc, myNon = 0;
+      fresh.forEach(function(r){ if(r.type==='none') myNon += r.amount; });
+
+      var lines2 = [];
+      var reasons = [];
+
+      if(official.expense){
+        var dExp = official.expense.amount - myExp;
+        lines2.push('微信支出 ¥'+fmt(official.expense.amount)+'　本机 ¥'+fmt(myExp)
+          + (Math.abs(dExp) < 100 ? '　✓ 一致' : '　少 ¥'+fmt(dExp)));
+        if(Math.abs(dExp) >= 100){
+          /* 差额有两个来源，都说清楚 */
+          var refAmt = 0;
+          refunded.forEach(function(r){ refAmt += r.amount; });
+          if(refunded.length) reasons.push('已退款 '+refunded.length+' 笔 ¥'+fmt(refAmt)+' 不计数');
+          reasons.push('转账不计入（转出/收入均同）');
+        }
+      }
+
+      if(official.income){
+        var dInc = official.income.amount - myInc;
+        lines2.push('微信收入 ¥'+fmt(official.income.amount)+'　本机 ¥'+fmt(myInc)
+          + (Math.abs(dInc) < 100 ? '　✓ 一致' : '　少 ¥'+fmt(dInc)));
+        if(Math.abs(dInc) >= 100){
+          reasons.push('转账收到的钱归「不计入」');
+        }
+      }
+
+      recon = '<div style="margin-top:8px;padding:9px 10px;background:rgba(43,196,138,.06);border-radius:8px;font-size:10px;line-height:1.7;color:var(--ink2)">'
+        + '<b style="color:var(--ink)">和微信的对账</b><br>'
+        + lines2.join('<br>')
+        + (reasons.length
+            ? '<br><span style="color:var(--ink3)">差额原因：<br>· ' + reasons.join('<br>· ') + '</span>'
+            : '')
+        + '</div>';
+    }
+
     st.innerHTML = '解析到 <b style="color:var(--ink)">'+rows.length+'</b> 笔流水<br>'
       + '新增 <b style="color:var(--mint-d)">'+fresh.length+'</b> 笔'
       + (dup?'　跳过重复 '+dup+' 笔':'')
       + (refunded.length?'　已退款 '+refunded.length+' 笔':'')+'<br>'
       + '日期范围 '+range+'<br>'
       + '支出 ¥'+fmt(exp)+'　收入 ¥'+fmt(inc)
+      + recon
       + (aiNote ? '<br><span style="color:var(--ink3);font-size:11px">'+aiNote+'</span>' : '');
 
     var btns=document.getElementById('dlgBtns');
