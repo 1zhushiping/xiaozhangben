@@ -83,6 +83,54 @@
   .arrow{width:32px;height:32px;display:grid;place-items:center;border-radius:50%;color:var(--ink2);cursor:pointer;font-size:16px;user-select:none}
   .arrow:active{background:rgba(58,46,38,.05)}
   .arrow.dim{color:#DCD2C2}
+  /* 视图切换：列表 / 月历 */
+  .view-tog{display:flex;background:#F5E8DC;border-radius:9px;padding:2px;margin-right:6px;gap:1px}
+  .view-tog div{width:27px;height:26px;display:grid;place-items:center;border-radius:7px;
+    font-size:13px;color:var(--ink3);cursor:pointer;transition:all .16s;line-height:1}
+  .view-tog div.on{background:#FFF;color:var(--brown);box-shadow:0 1px 3px rgba(169,113,75,.15)}
+
+  /* ============ 月历视图 ============ */
+  .cal-wrap{margin:14px 18px 0}
+  .cal-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin-bottom:6px}
+  .cal-week span{text-align:center;font-size:10.5px;color:var(--ink3);font-weight:600;letter-spacing:.3px}
+  .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+  /* 每个日期格：固定 7 列等宽，正方形。
+     不用 aspect-ratio / padding-top（都会让列宽被内容影响），
+     改成「外层定高度」——高度用 vw 算，保证 7 列时正好是正方形。 */
+  .cal-cell{
+    width:100%;min-width:0;height:44px;
+    border-radius:11px;background:#FFF;border:1.5px solid var(--line);
+    cursor:pointer;transition:.14s;overflow:hidden;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    padding:2px 1px;position:relative;
+  }
+  .cal-cell .dnum{text-align:center;line-height:1}
+  .cal-cell .damt{text-align:center}
+  .cal-cell .heat{position:absolute;top:0;left:0;right:0;height:3px;border-radius:10px 10px 0 0;z-index:1}
+  .cal-cell.empty{background:rgba(239,228,216,.28);border-color:transparent;border-width:0;cursor:default;padding:0;pointer-events:none}
+  .cal-cell.today{border-color:var(--brown);border-width:2px}
+  .cal-cell.has{background:var(--paper-2, #FFF9F2)}
+  .cal-cell:active{transform:scale(.95)}
+  .cal-cell .dnum{font-size:12px;font-weight:600;color:var(--ink2);line-height:1;font-variant-numeric:tabular-nums}
+  .cal-cell.today .dnum{color:var(--brown);font-weight:800}
+  .cal-cell .damt{font-size:9px;line-height:1.1;margin-top:1px;font-variant-numeric:tabular-nums;
+    letter-spacing:-.4px;white-space:nowrap;font-weight:600}
+  .cal-cell .damt.e{color:var(--red)}
+  .cal-cell .damt.i{color:var(--mint-d)}
+  /* 有支出的格子：顶部一条色带，深浅表示花费强度 */
+
+  /* 月历下方的选中日详情 */
+  .cal-detail{margin:16px 18px 0}
+  .cal-detail .dh{display:flex;justify-content:space-between;align-items:baseline;
+    padding:0 4px 9px;font-size:12px;color:var(--ink2)}
+  .cal-detail .dh b{color:var(--ink);font-size:14px;font-weight:700;margin-right:6px}
+  .cal-empty{margin:16px 18px 0;padding:26px 20px;text-align:center;
+    background:#FFF;border:1.5px dashed var(--line);border-radius:18px}
+  .cal-empty p{font-size:12px;color:var(--ink3);line-height:1.7}
+
+  /* 月历图例 */
+  .cal-legend{display:flex;justify-content:center;gap:16px;margin:11px 18px 0;font-size:10.5px;color:var(--ink3)}
+  .cal-legend i{display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:4px;vertical-align:1px}
 
   /* 卡片：暖米色描边替代阴影——这是 nosh 那种「纸片」手感的来源 */
   .paper-card{
@@ -111,6 +159,7 @@
   .amt-stats .k{font-size:11px;color:var(--ink3);letter-spacing:.3px}
   .amt-stats .v{font-size:16px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums;letter-spacing:-.2px}
   .amt-stats .v.up{color:var(--mint-d)}
+  .amt-stats .v.down{color:var(--red)}
   .bud{margin-top:14px;padding-top:13px;border-top:1.5px solid var(--line-2)}
   .bud-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
   .bud-top .l{font-size:11px;color:var(--ink2)}
@@ -318,7 +367,13 @@
       <div class="brand"><span class="t">小账本</span><span class="t" id="brandR">···</span></div>
       <div class="monthbar">
         <div class="m" id="mLabel">2026年12月</div>
-        <div class="mnavs"><div class="arrow" id="mPrev">‹</div><div class="arrow" id="mNext">›</div></div>
+        <div class="mnavs">
+          <div class="view-tog" id="viewTog">
+            <div data-v="list" class="on" title="列表">☰</div>
+            <div data-v="cal" title="月历">▦</div>
+          </div>
+          <div class="arrow" id="mPrev">‹</div><div class="arrow" id="mNext">›</div>
+        </div>
       </div>
     </header>
     <main class="scroller" id="scroller"></main>

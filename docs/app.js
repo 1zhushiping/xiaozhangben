@@ -97,7 +97,7 @@ function setIcon(key){
 
 
 var S = { records:[], cats:JSON.parse(JSON.stringify(DEFAULT_CATS)), budget:0, learned:{} };
-var UI = { tab:'detail', chartType:'expense', cursorMonth:'' };
+var UI = { tab:'detail', chartType:'expense', cursorMonth:'', view:'list', calSel:'' };
 
 function pad(n){ return n<10?'0'+n:''+n; }
 function todayStr(){ var d=new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
@@ -174,13 +174,16 @@ function amountSplit(c){
 function renderDetail(){
   var ym=UI.cursorMonth, recs=recordsOfMonth(ym);
   var exp=sumBy(recs,'expense'), inc=sumBy(recs,'income');
+  var net=inc-exp;   /* 净收支：正数=有结余，负数=花超了 */
   var A=amountSplit(exp);
   var html='<div class="overview"><div class="paper-card amt-card"><div class="tape"></div>'
     + '<div class="amt-top"><span class="dot"></span><span class="lb">'+monthLabel(ym)+' 总支出</span></div>'
     + '<div class="amt-num"><span class="cur">¥</span><span class="i">'+A.i+'</span><span class="f">.'+A.f+'</span></div>'
     + '<div class="amt-stats">'
     +   '<div class="st"><div class="k">本月收入</div><div class="v up">¥'+fmt(inc)+'</div></div>'
-    +   '<div class="st"><div class="k">本月结余</div><div class="v">¥'+fmt(inc-exp)+'</div></div>'
+    /* 净收支：绿=有结余，红=花超了，零=不标色 */
+    +   '<div class="st"><div class="k">净收支</div><div class="v '+(net>0?'up':(net<0?'down':''))+'">'
+    +     (net>0?'+':'')+'¥'+fmt(net)+'</div></div>'
     +   '<div class="st"><div class="k">记账笔数</div><div class="v">'+recs.length+' 笔</div></div>'
     + '</div>';
   if(S.budget>0){
@@ -196,6 +199,11 @@ function renderDetail(){
     html+='<div class="empty"><div class="art">📜</div><h3>这张纸还是空的</h3>'
       + '<p>点下面的「+」记下第一笔<br>或者先看看排好版的样子</p>'
       + '<div class="demo" id="loadDemo">导入示例数据</div></div>';
+  }else if(UI.view === 'cal'){
+    /* ============ 月历视图 ============
+       每天一格，格子里显示当天支出或收入，点了展开当天明细。
+       格子上方那条色带的深浅 = 当天花费相对本月单日最高的强度。 */
+    html += renderCalendar(ym, recs);
   }else{
     groupByDay(recs).forEach(function(g){
       var de=sumBy(g.items,'expense'), di=sumBy(g.items,'income'), arr=[];
@@ -219,6 +227,124 @@ function renderDetail(){
   }
   document.getElementById('scroller').innerHTML=html;
   var d=document.getElementById('loadDemo'); if(d) d.onclick=loadDemo;
+  bindCalendar(ym, recs);
+}
+
+/* 月历格子里的金额：去掉小数点，带 ¥ 前缀。
+   格子太小（约 42px 宽），完整显示「¥1,326.99」会溢出，
+   所以只显示整数部分；过万用「1.2万」，过千用「1.2k」。 */
+function calAmt(c){
+  var yuan = Math.round(c / 100);
+  if(yuan >= 10000) return '¥' + (yuan/10000).toFixed(1) + '万';
+  if(yuan >= 1000) return '¥' + (yuan/1000).toFixed(1) + 'k';
+  return '¥' + yuan;
+}
+
+/* 月历：7 列网格，第一行是星期表头，中间填充空白对齐 */
+function renderCalendar(ym, recs){
+  var p = ym.split('-');
+  var year = +p[0], mon = +p[1];
+  var daysInMonth = new Date(year, mon, 0).getDate();
+  var firstDay = new Date(year, mon-1, 1).getDay();  /* 0=周日 */
+
+  /* 按天汇总 */
+  var byDay = {};
+  recs.forEach(function(r){
+    if(!byDay[r.date]) byDay[r.date] = {e:0, i:0, n:0};
+    if(r.type === 'expense') byDay[r.date].e += r.amount;
+    else if(r.type === 'income') byDay[r.date].i += r.amount;
+    else byDay[r.date].n += r.amount;
+  });
+
+  /* 找出单日最高支出，用于色带强度 */
+  var maxE = 1;
+  Object.keys(byDay).forEach(function(k){ if(byDay[k].e > maxE) maxE = byDay[k].e; });
+
+  var today = todayStr();
+  var h = '<div class="cal-wrap">'
+    + '<div class="cal-week"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>'
+    + '<div class="cal-grid">';
+
+  /* 月初前的空白格 */
+  for(var b = 0; b < firstDay; b++){
+    h += '<div class="cal-cell empty"></div>';
+  }
+
+  for(var d = 1; d <= daysInMonth; d++){
+    var ds = year + '-' + pad(mon) + '-' + pad(d);
+    var v = byDay[ds];
+    var isToday = (ds === today);
+    var cls = 'cal-cell';
+    if(isToday) cls += ' today';
+    if(v) cls += ' has';
+
+    h += '<div class="' + cls + '" data-day="' + ds + '">';
+
+    /* 色带：有支出才显示，深浅按占单日最高的比例 */
+    if(v && v.e > 0){
+      var ratio = v.e / maxE;
+      var alpha = 0.18 + ratio * 0.62;   /* 0.18~0.8，最少也看得见 */
+      h += '<div class="heat" style="background:rgba(217,116,95,' + alpha.toFixed(2) + ')"></div>';
+    }
+
+    h += '<div class="dnum">' + d + '</div>';
+
+    /* 金额：优先显示支出，没支出才显示收入 */
+    if(v && v.e > 0){
+      h += '<div class="damt e">' + calAmt(v.e) + '</div>';
+    }else if(v && v.i > 0){
+      h += '<div class="damt i">+' + calAmt(v.i) + '</div>';
+    }
+    h += '</div>';
+  }
+  h += '</div></div>';
+
+  /* 图例 */
+  h += '<div class="cal-legend">'
+    + '<span><i style="background:rgba(217,116,95,.75)"></i>支出（越深花越多）</span>'
+    + '<span><i style="background:var(--mint-d)"></i>收入</span>'
+    + '</div>';
+
+  /* 选中那天的明细 */
+  var sel = UI.calSel;
+  if(sel && sel.indexOf(ym) === 0){
+    var dayRecs = recs.filter(function(r){ return r.date === sel; });
+    if(dayRecs.length){
+      h += '<div class="cal-detail"><div class="rows">';
+      h += '<div class="dayhead" style="padding:8px 4px 9px"><div class="d"><b>' + dayLabel(sel) + '</b>' + weekday(sel) + '</div>';
+      var de = sumBy(dayRecs,'expense'), di2 = sumBy(dayRecs,'income');
+      var arr2 = [];
+      if(de) arr2.push('支出 ' + fmt(de));
+      if(di2) arr2.push('收入 ' + fmt(di2));
+      h += '<div class="dt">' + arr2.join('　') + '</div></div>';
+      dayRecs.forEach(function(r){
+        var c = catById(r.type, r.catId);
+        var sign = r.type==='expense' ? '-' : (r.type==='income' ? '+' : '');
+        var cls2 = r.type==='expense' ? '' : (r.type==='income' ? ' inc' : ' non');
+        h += '<div class="row" data-id="' + r.id + '">'
+          + '<div class="ico" style="background:' + catBg(r.type,r.catId) + ';color:' + catColor(r.type,r.catId) + '">' + catIcon(r.catId) + '</div>'
+          + '<div class="rmain"><div class="rname">' + esc(c.name) + '</div>'
+          + '<div class="rnote">' + (r.note ? esc(r.note) : (r.type==='none' ? '不计入收支' : '&nbsp;')) + '</div></div>'
+          + '<div class="ramt' + cls2 + '">' + sign + '¥' + fmt(r.amount) + '</div></div>';
+      });
+      h += '</div></div>';
+    }
+  }else{
+    h += '<div class="cal-empty"><p>点某一天的格子<br>看那天花了什么</p></div>';
+  }
+  return h;
+}
+
+/* 月历点击：选中某天 */
+function bindCalendar(ym, recs){
+  if(UI.view !== 'cal') return;
+  Array.prototype.forEach.call(document.querySelectorAll('.cal-cell[data-day]'), function(el){
+    el.onclick = function(){
+      var ds = el.getAttribute('data-day');
+      UI.calSel = (UI.calSel === ds) ? '' : ds;   /* 再点一次收起 */
+      render();
+    };
+  });
 }
 
 /* ---------- 图表 ---------- */
@@ -426,6 +552,19 @@ function render(){
 }
 
 document.getElementById('mPrev').onclick=function(){ UI.cursorMonth=monthAdd(UI.cursorMonth,-1); render(); };
+
+/* 视图切换：列表 ⇄ 月历 */
+Array.prototype.forEach.call(document.querySelectorAll('.view-tog div'), function(el){
+  el.onclick = function(){
+    UI.view = el.getAttribute('data-v');
+    UI.calSel = '';                      /* 切视图时清掉选中 */
+    Array.prototype.forEach.call(document.querySelectorAll('.view-tog div'), function(x){
+      x.classList.toggle('on', x.getAttribute('data-v') === UI.view);
+    });
+    if(UI.tab !== 'detail'){ UI.tab = 'detail'; }
+    render();
+  };
+});
 document.getElementById('mNext').onclick=function(){ var n=monthAdd(UI.cursorMonth,1); if(n>curMonth()) return; UI.cursorMonth=n; render(); };
 
 /* 底部标签栏图标：用 SVG，替换掉 emoji（跨平台一致） */
