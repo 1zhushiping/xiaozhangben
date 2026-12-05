@@ -80,16 +80,6 @@ body{
 }
 .warn b{color:#8F4A1F}
 
-/* ============ 步骤配图：模拟界面示意 ============ */
-.shot{
-  margin-top:9px;border-radius:11px;overflow:hidden;
-  border:1.5px solid var(--line);background:#F2F2F7;
-}
-.shot svg{display:block;width:100%;height:auto}
-
-/* iOS 分享面板模拟 */
-.shot .lbl{font:600 7px/1 -apple-system,sans-serif}
-
 /* 地址条 */
 .urlbar{
   margin-top:18px;background:var(--brown-l);border-radius:13px;
@@ -122,29 +112,27 @@ body{
     padding:0;background:#fff;
   }
   /* 打印时整体放大，填满 A4（屏幕上原本只占 1/3 高度） */
-  .head h1{font-size:36px}
-  .head p{font-size:15px;margin-top:8px}
-  .head{padding-bottom:18px}
+  .head h1{font-size:44px}
+  .head p{font-size:17px;margin-top:11px}
+  .head{padding-bottom:24px}
   .badge{font-size:13px;padding:8px 15px}
-  .cols{margin-top:20px;gap:20px}
-  .col{padding:18px 20px 16px;border-radius:16px}
-  .col h2{font-size:18px;margin-bottom:13px}
+  .cols{margin-top:34px;gap:26px}
+  .col{padding:26px 26px 24px;border-radius:20px}
+  .col h2{font-size:22px;margin-bottom:20px}
   .col h2 span.tag{font-size:11px;padding:3px 9px}
-  .steps{gap:15px}
-  .num{width:25px;height:25px;font-size:14px}
-  .step .t{font-size:15px}
-  .step .d{font-size:12.5px;margin-top:3px;line-height:1.6}
+  .steps{gap:22px}
+  .num{width:31px;height:31px;font-size:16px}
+  .step .t{font-size:18px}
+  .step .d{font-size:14.5px;margin-top:5px;line-height:1.75}
   .step .d code{font-size:12.5px}
-  .shot{margin-top:7px;border-radius:9px}
-  .shot svg{max-height:78px}
-  .warn{font-size:12px;padding:9px 11px;margin-top:12px;line-height:1.65}
-  .urlbar{margin-top:16px;padding:12px 16px}
+  .warn{font-size:13.5px;padding:13px 15px;margin-top:18px;line-height:1.75}
+  .urlbar{margin-top:34px;padding:20px 24px}
   .urlbar .ico{width:38px;height:38px}
   .urlbar .ico svg{width:20px;height:20px}
   .urlbar .u .lb{font-size:12px}
-  .urlbar .u .v{font-size:15px}
-  .foot{margin-top:12px;padding-top:11px;gap:24px}
-  .foot .fi{font-size:12.5px}
+  .urlbar .u .v{font-size:18px}
+  .foot{margin-top:28px;padding-top:22px;gap:30px}
+  .foot .fi{font-size:14.5px}
   .foot .fi svg{width:16px;height:16px}
   .col{break-inside:avoid}
   .warn{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -181,50 +169,14 @@ body{
           <div class="num">1</div>
           <div class="txt">
             <div class="t">用 Safari 打开网址</div>
-            <div class="d">点一下网址即可复制</div>
-            <div class="shot">
-              <svg viewBox="0 0 280 54">
-                <!-- 状态栏 -->
-                <rect width="280" height="14" fill="#F2F2F7"/>
-                <text x="12" y="10" class="lbl" fill="#3A2E26" font-size="7">9:41</text>
-                <!-- 地址栏 -->
-                <rect x="0" y="14" width="280" height="24" fill="#fff"/>
-                <rect x="80" y="19" width="120" height="14" rx="4" fill="#EFEFF4"/>
-                <text x="140" y="29" text-anchor="middle" fill="#3A2E26" font-size="7.5" font-weight="600">xiaozhangben</text>
-                <text x="206" y="29" fill="#8C7A6B" font-size="7">↻</text>
-                <text x="66" y="29" fill="#007AFF" font-size="7">Aa</text>
-                <!-- 内容区示意 -->
-                <rect x="0" y="38" width="280" height="16" fill="#FBF6EF"/>
-              </svg>
-            </div>
+            <div class="d">点一下网址即可复制 →</div>
           </div>
         </div>
         <div class="step">
           <div class="num">2</div>
           <div class="txt">
             <div class="t">点底部「分享」按钮</div>
-            <div class="d">在屏幕最下方中间，方框带向上箭头</div>
-            <div class="shot">
-              <svg viewBox="0 0 280 46">
-                <!-- Safari 底部工具栏 -->
-                <rect width="280" height="46" fill="#F9F9F9"/>
-                <line x1="0" y1="0" x2="280" y2="0" stroke="#D8D8DC" stroke-width="0.8"/>
-                <!-- 左右两个箭头 -->
-                <path d="M22 20l-6 6 6 6" fill="none" stroke="#C7C7CC" stroke-width="1.6" stroke-linecap="round"/>
-                <path d="M50 20l6 6-6 6" fill="none" stroke="#C7C7CC" stroke-width="1.6" stroke-linecap="round"/>
-                <!-- 分享按钮：真实 iOS 是纯线条图标，加一圈高亮提示 -->
-                <circle cx="108" cy="23" r="15" fill="none" stroke="#E8944A" stroke-width="1.8" stroke-dasharray="3 2"/>
-                <path d="M108 14v12" fill="none" stroke="#3A2E26" stroke-width="1.8" stroke-linecap="round"/>
-                <path d="M103 19l5-5 5 5" fill="none" stroke="#3A2E26" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M100 24v5a1.5 1.5 0 0 0 1.5 1.5h13a1.5 1.5 0 0 0 1.5-1.5v-5"
-                      fill="none" stroke="#3A2E26" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-                <!-- 书签、标签页 -->
-                <path d="M170 17h14v13l-7-4-7 4z" fill="none" stroke="#C7C7CC" stroke-width="1.6" stroke-linejoin="round"/>
-                <rect x="232" y="17" width="13" height="13" rx="2.5" fill="none" stroke="#C7C7CC" stroke-width="1.6"/>
-                <!-- 箭头指示 -->
-                <path d="M108 40l0 4M104 42l4 2 4-2" fill="none" stroke="#E8944A" stroke-width="1.4" stroke-linecap="round"/>
-              </svg>
-            </div>
+            <div class="d">方框带向上箭头 <code class="ic-share"><svg viewBox="0 0 24 24"><path d="M12 3v13M8 7l4-4 4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></code>，在屏幕正下方中间</div>
           </div>
         </div>
         <div class="step">
@@ -232,24 +184,6 @@ body{
           <div class="txt">
             <div class="t">选「添加到主屏幕」→ 点「添加」</div>
             <div class="d">菜单里往下滑，可能在折叠区</div>
-            <div class="shot">
-              <svg viewBox="0 0 280 66">
-                <rect width="280" height="66" fill="#F2F2F7"/>
-                <rect x="8" y="3" width="264" height="60" rx="8" fill="#fff"/>
-                <!-- 分享对象图标行 -->
-                <rect x="18" y="10" width="16" height="16" rx="3" fill="#E4EFF5"/>
-                <rect x="42" y="10" width="16" height="16" rx="3" fill="#F5E4EC"/>
-                <rect x="66" y="10" width="16" height="16" rx="3" fill="#EEF3E8"/>
-                <rect x="90" y="10" width="16" height="16" rx="3" fill="#FDEDDF"/>
-                <line x1="8" y1="32" x2="272" y2="32" stroke="#EFE4D8" stroke-width="1.2"/>
-                <!-- 高亮项 -->
-                <rect x="12" y="36" width="256" height="16" rx="4" fill="#FDEDDF"/>
-                <text x="20" y="47" fill="#B9702E" font-size="11" font-weight="700">添加到主屏幕</text>
-                <path d="M256 40l4 4-4 4" fill="none" stroke="#B9702E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-                <!-- 下方灰色项 -->
-                <text x="20" y="60" fill="#8C7A6B" font-size="9.5">标记为 PDF</text>
-              </svg>
-            </div>
           </div>
         </div>
       </div>
@@ -267,46 +201,13 @@ body{
           <div class="txt">
             <div class="t">用任意浏览器打开网址</div>
             <div class="d">Chrome / Edge / 华为 / 小米 / 夸克 / UC / vivo / OPPO 都可以<br><b>不建议用微信内置浏览器</b></div>
-            <div class="shot">
-              <svg viewBox="0 0 280 40">
-                <rect width="280" height="40" fill="#fff"/>
-                <!-- 地址栏 -->
-                <rect x="8" y="6" width="248" height="18" rx="9" fill="#EFEFF4"/>
-                <text x="132" y="18.5" text-anchor="middle" fill="#3A2E26" font-size="8" font-weight="600">xiaozhangben</text>
-                <!-- 右上角三个点，用橙色圈出 -->
-                <circle cx="123" cy="28" r="0" fill="none"/>
-                <circle cx="264" cy="11" r="1.8" fill="#3A2E26"/>
-                <circle cx="264" cy="15.5" r="1.8" fill="#3A2E26"/>
-                <circle cx="264" cy="20" r="1.8" fill="#3A2E26"/>
-                <circle cx="264" cy="15.5" r="11" fill="none" stroke="#E8944A" stroke-width="1.6" stroke-dasharray="3 2"/>
-                <!-- 底部内容 -->
-                <rect x="0" y="28" width="280" height="12" fill="#FBF6EF"/>
-              </svg>
-            </div>
           </div>
         </div>
         <div class="step">
           <div class="num">2</div>
           <div class="txt">
             <div class="t">打开浏览器菜单</div>
-            <div class="d">Chrome / Edge 是右上角三个点<br>国产浏览器多在底部或右上角的「三横线」</div>
-            <div class="shot">
-              <svg viewBox="0 0 280 52">
-                <rect width="280" height="52" fill="#fff"/>
-                <!-- 菜单面板 -->
-                <rect x="150" y="4" width="122" height="44" rx="6" fill="#fff" stroke="#E0E0E5" stroke-width="1.2"/>
-                <text x="160" y="15" fill="#3A2E26" font-size="8.5">新建标签页</text>
-                <text x="160" y="25" fill="#3A2E26" font-size="8.5">历史记录</text>
-                <!-- 高亮项 -->
-                <rect x="153" y="29" width="116" height="14" rx="3" fill="#FDEDDF"/>
-                <text x="160" y="39" fill="#B9702E" font-size="9" font-weight="700">添加到主屏幕</text>
-                <!-- 上方三个点 -->
-                <circle cx="264" cy="9" r="1.8" fill="#D67F38"/>
-                <circle cx="264" cy="13.5" r="1.8" fill="#D67F38"/>
-                <circle cx="264" cy="18" r="1.8" fill="#D67F38"/>
-                <path d="M264 22v4" stroke="#E8944A" stroke-width="1.3" stroke-dasharray="2 1.5" fill="none"/>
-              </svg>
-            </div>
+            <div class="d">Chrome / Edge 是右上角 <code>⋮</code><br>国产浏览器多在底部或右上角的「三横线」</div>
           </div>
         </div>
         <div class="step">
@@ -314,22 +215,6 @@ body{
           <div class="txt">
             <div class="t">选「添加到主屏幕」<br>或「安装应用」</div>
             <div class="d">名字可能叫「添加到桌面」「添加快捷方式」，都是同一个</div>
-            <div class="shot">
-              <svg viewBox="0 0 280 58">
-                <rect width="280" height="58" fill="#F2F2F7"/>
-                <!-- 弹窗：占满高度，内部留够边距 -->
-                <rect x="50" y="2" width="180" height="54" rx="8" fill="#fff"/>
-                <!-- 标题 -->
-                <text x="140" y="17" text-anchor="middle" fill="#3A2E26" font-size="11" font-weight="700">添加到主屏幕</text>
-                <!-- 副标题：应用名 -->
-                <text x="140" y="28" text-anchor="middle" fill="#8C7A6B" font-size="9">小账本</text>
-                <!-- 按钮行 -->
-                <line x1="50" y1="34" x2="230" y2="34" stroke="#EFE4D8" stroke-width="1.2"/>
-                <line x1="140" y1="34" x2="140" y2="56" stroke="#EFE4D8" stroke-width="1.2"/>
-                <text x="95" y="48" text-anchor="middle" fill="#8C7A6B" font-size="10">取消</text>
-                <text x="185" y="48" text-anchor="middle" fill="#B9702E" font-size="10" font-weight="700">添加</text>
-              </svg>
-            </div>
           </div>
         </div>
       </div>
