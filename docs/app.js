@@ -1051,6 +1051,7 @@ async function readXlsxRows(buf){
    这是支付宝官方打的标，比我们用关键词猜准确得多，所以优先级最高。
    映射不上的再走关键词规则。 */
 var ALIPAY_CAT_MAP = {
+  /* 支出类 */
   '餐饮美食':   'e1',
   '交通出行':   'e2',
   '爱车养车':   'e2',
@@ -1060,6 +1061,7 @@ var ALIPAY_CAT_MAP = {
   '美容美发':   'e3',
   '母婴亲子':   'e3',
   '宠物':       'e3',
+  '商业服务':   'e3',
   '文化休闲':   'e4',
   '运动户外':   'e4',
   '酒店旅游':   'e4',
@@ -1071,12 +1073,21 @@ var ALIPAY_CAT_MAP = {
   '图书文娱':   'e7',
   '人情往来':   'e8',
   '红包':       'e8',
-  '转账':       'n1',
+  '转账红包':   'e8',   /* 真实账单里是给同学转饭钱，属人情 */
   '通讯':       'e9',
   '充值缴费':   'e9',
-  '投资理财':   'i3',
-  '收入':       'i1',
+
+  /* 中性类：账户互转、信用还款、基金买卖都不算消费 */
+  '转账':       'n1',
+  '账户存取':   'n1',
+  '信用借还':   'n2',
+  '投资理财':   'n3',
   '退款':       'i5',
+
+  /* 收入类 */
+  '收入':       'i1',
+
+  /* 兜底 */
   '其他':       'e10'
 };
 
@@ -1489,7 +1500,8 @@ function parseWxBillRows(rows){
     if(mInc) official.income = { count:parseInt(mInc[1],10), amount:Math.round(parseFloat(mInc[2])*100) };
     var mExp = line.match(/支出[:：]\s*(\d+)\s*笔\s*([\d.]+)\s*元/);
     if(mExp) official.expense = { count:parseInt(mExp[1],10), amount:Math.round(parseFloat(mExp[2])*100) };
-    var mNeu = line.match(/中性交易[:：]\s*(\d+)\s*笔\s*([\d.]+)\s*元/);
+    /* 中性交易：微信写「中性交易」，支付宝写「不计收支」 */
+    var mNeu = line.match(/(?:中性交易|不计收支|不计入)[:：]\s*(\d+)\s*笔\s*([\d.]+)\s*元/);
     if(mNeu) official.neutral = { count:parseInt(mNeu[1],10), amount:Math.round(parseFloat(mNeu[2])*100) };
   }
 
@@ -1574,6 +1586,18 @@ function parseWxBillRows(rows){
                       hm ? +hm[1] : 12, hm ? +hm[2] : 0, hm && hm[3] ? +hm[3] : 0).getTime();
 
     var status = String(f[C.status] || '').trim();
+
+    /* 真实支付宝账单实测（2026-09~12，260 笔）：
+         · 「交易关闭」9 笔 —— 未付款的订单，绝不能算支出（含 13.70/27.82/400.18 等）
+         · 「还款失败」1 笔 —— 同样没成功
+         · 137 笔金额 0.00 —— 热水表/饮水机的「无实际扣款」记账，是虚拟流水
+       这些如果进了账本，用户的支出会虚高、笔数会翻倍。 */
+    var STATUS_SKIP = /交易关闭|还款失败|已关闭|支付失败|交易失败/;
+    if(STATUS_SKIP.test(status)) continue;
+
+    var amtRaw = parseMoney(f[C.amount]);
+    if(amtRaw === 0) continue;   /* 0 元记账流水直接跳过 */
+
     var isRefund = /已全额退款|已退款|退款成功/.test(status);
     var type = isNeutralIo ? 'none'
              : (ioTxt.indexOf('收入') !== -1 ? 'income' : 'expense');
@@ -1582,34 +1606,43 @@ function parseWxBillRows(rows){
     var prod = String(f[C.prod] || '').trim();
     var note = String(f[C.note] || '').trim();
 
-    /* 判断是否「不计入收支」—— 以微信自己的口径为准。
-       真实账单实测：微信把「转账」「零钱提现」「理财通」「信用卡还款」等
-       全部归为「中性交易」，不计入收入和支出。
-       我们跟随这个口径，否则月度收入/支出会和微信对不上，
-       用户一看数字不对就不敢用了。
+    /* 支付宝账单自带官方分类（餐饮美食 / 账户存取 / 信用借还…），
+       这是它的权威标记，先取出来后面多处要用。
+       ⚠️ 必须在判断中性之前定义，否则会拿到 undefined */
+    var aliCat = C.alipayCat !== -1 ? String(f[C.alipayCat] || '').trim() : '';
+    var aliMapped = aliCat ? ALIPAY_CAT_MAP[aliCat] : null;
 
-       但留了出口：导入后可以手动把某笔改成收入/支出。 */
     /* 判断是否「不计入收支」。
-       微信口径：把「转账」「零钱提现」「理财通」「信用卡还款」当中性交易。
-       支付宝口径：账单里直接标「不计收支」，另外「充值」「提现」「转账」也算中性。
-       我们跟随各自平台的口径，否则月度收支会和账单对不上。 */
-    var isSelfTransfer = /信用卡还款|亲情卡|零钱提现|零钱充值|理财通|买入|卖出|转入零钱通|零钱通转出|提现|充值/.test(tradeType)
+       ⚠️ 以账单的「收/支」列为准 —— 这是平台自己算过的权威结果。
+          真实账单实测（支付宝 260 笔）：224 笔「支出」里包含 3 笔
+          「转账红包」（给同学转饭钱 499.50），支付宝明确标成支出。
+          如果我们按分类再自行判成中性，支出会少算 499.50。
+
+       所以这里只做一件事：识别平台漏标/含义模糊的情况。
+       微信的做法是把「转账」一律标成中性，那我们就跟随微信的中性标注。
+       （微信的收支列对转账写的是「/」，已经在上面被 isNeutralIo 挡住了） */
+    var isSelfTransfer = /信用卡还款|亲情卡|零钱提现|零钱充值|理财通|转入零钱通|零钱通转出/.test(tradeType)
                       || /信用卡还款/.test(who);
-    /* 转账：微信是「转账」，支付宝是「转账」或交易分类为「转账」。
-       例外：商品/备注里明显写了工资、奖金、劳务报酬的，算真实收入 */
-    var isPlainTransfer = (/^转账$/.test(tradeType) || aliCat === '转账')
+    /* 微信的「转账」：收支列常写「/」，若无明确收支则按中性处理 */
+    var isPlainTransfer = /^转账$/.test(tradeType)
                       && !/工资|薪|奖金|劳务|报销|稿费/.test(prod + note + who);
 
-    /* 支付宝已经明确标了「不计收支」，直接采纳，不用再猜 */
+    /* 支付宝已明确标「不计收支」，直接采纳
+       另外支付宝把「账户存取/信用借还/投资理财」也标成了不计收支，不用我们再判 */
     var isNeutral = isNeutralIo || isSelfTransfer || isPlainTransfer;
+
+    /* 支付宝有个坑：「账户存取」类的「小荷包转出到余额」收支列写的是「收入」，
+       但那是自己两个钱包之间挪钱，不是真收入（真实账单里这笔 ¥80 会把月收入虚高）。
+       ⚠️ 只处理「收入」方向；「小荷包-转入」标的是「支出」，那是钱离开余额，
+          性质上仍属账户互转，但支付宝把它算进了支出统计，我们跟随支付宝，
+          否则总支出会和官方数字对不上。 */
+    if(!isNeutral && aliCat === '账户存取' && type === 'income' && /转出|提现/.test(prod + note)){
+      isNeutral = true;
+    }
+
     var recType = isNeutral ? 'none' : type;
 
     var catId, catScore = 99, catReason = '';
-
-    /* 支付宝账单自带官方分类，先用它（准确度最高）；
-       微信没有这列，会走下面的关键词规则 */
-    var aliCat = C.alipayCat !== -1 ? String(f[C.alipayCat] || '').trim() : '';
-    var aliMapped = aliCat ? ALIPAY_CAT_MAP[aliCat] : null;
 
     if(recType === 'expense'){
       if(aliMapped && aliMapped.charAt(0) === 'e'){
@@ -1626,7 +1659,8 @@ function parseWxBillRows(rows){
         catId = ir.catId; catScore = ir.score;
       }
     } else {
-      catId = 'n1';
+      /* 中性记录：优先用支付宝分类对应的中性类别（转账/信用还款/理财） */
+      catId = (aliMapped && aliMapped.charAt(0) === 'n') ? aliMapped : 'n1';
     }
 
     /* 备注优先用商品名，其次对方 */
@@ -1768,42 +1802,55 @@ function confirmImport(rows, fileName, official){
   });
 
   function showSummary(aiNote){
-    /* 对账：拿微信自带的汇总数字和我们算的比，差在哪要说清楚 */
+    /* 对账：拿账单自带的汇总数字和我们算的比，差在哪要说清楚。
+       微信和支付宝的表头汇总格式不同，标题也要跟着换，别写成「和微信的对账」。 */
     var recon = '';
     if(official && (official.expense || official.income)){
+      /* 靠文件名判断账单来源：支付宝导出文件名是「支付宝交易明细(...)」，微信是「微信支付账单流水文件」 */
+      var isAlipay = /支付宝/.test(fileName || '');
+      var plat = isAlipay ? '支付宝' : '微信';
       var myExp = exp, myInc = inc, myNon = 0;
-      fresh.forEach(function(r){ if(r.type==='none') myNon += r.amount; });
+      fresh.forEach(function(r){ if(r.type === 'none') myNon += r.amount; });
 
       var lines2 = [];
       var reasons = [];
 
       if(official.expense){
         var dExp = official.expense.amount - myExp;
-        lines2.push('微信支出 ¥'+fmt(official.expense.amount)+'　本机 ¥'+fmt(myExp)
+        lines2.push(plat+'支出 ¥'+fmt(official.expense.amount)+'　本机 ¥'+fmt(myExp)
           + (Math.abs(dExp) < 100 ? '　✓ 一致' : '　少 ¥'+fmt(dExp)));
         if(Math.abs(dExp) >= 100){
-          /* 差额有两个来源，都说清楚 */
           var refAmt = 0;
           refunded.forEach(function(r){ refAmt += r.amount; });
           if(refunded.length) reasons.push('已退款 '+refunded.length+' 笔 ¥'+fmt(refAmt)+' 不计数');
-          reasons.push('转账不计入（转出/收入均同）');
+          if(isAlipay) reasons.push('交易关闭/还款失败的记录不算支出');
+          else reasons.push('转账不计入（转出/收入均同）');
         }
       }
 
       if(official.income){
         var dInc = official.income.amount - myInc;
-        lines2.push('微信收入 ¥'+fmt(official.income.amount)+'　本机 ¥'+fmt(myInc)
+        lines2.push(plat+'收入 ¥'+fmt(official.income.amount)+'　本机 ¥'+fmt(myInc)
           + (Math.abs(dInc) < 100 ? '　✓ 一致' : '　少 ¥'+fmt(dInc)));
         if(Math.abs(dInc) >= 100){
-          reasons.push('转账收到的钱归「不计入」');
+          reasons.push(isAlipay
+            ? '账户存取（小荷包等自己名下互转）不算收入'
+            : '转账收到的钱归「不计入」');
         }
       }
 
-      recon = '<div style="margin-top:8px;padding:9px 10px;background:rgba(43,196,138,.06);border-radius:8px;font-size:10px;line-height:1.7;color:var(--ink2)">'
-        + '<b style="color:var(--ink)">和微信的对账</b><br>'
+      if(official.neutral){
+        var dNeu = official.neutral.amount - myNon;
+        if(Math.abs(dNeu) >= 100){
+          reasons.push('不计收支里的「交易关闭/还款失败」被排除了');
+        }
+      }
+
+      recon = '<div style="margin-top:8px;padding:9px 10px;background:#F5E8DC;border-radius:10px;font-size:10px;line-height:1.7;color:var(--ink2)">'
+        + '<b style="color:var(--ink)">和'+plat+'的对账</b><br>'
         + lines2.join('<br>')
         + (reasons.length
-            ? '<br><span style="color:var(--ink3)">差额原因：<br>· ' + reasons.join('<br>· ') + '</span>'
+            ? '<br><span style="color:var(--ink3)">差额原因：<br>· ' + Array.from(new Set(reasons)).join('<br>· ') + '</span>'
             : '')
         + '</div>';
     }
