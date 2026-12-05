@@ -542,6 +542,19 @@ function render(){
   topbar.style.display=show?'block':'none';
   document.getElementById('mLabel').innerHTML=monthLabel(UI.cursorMonth);
   document.getElementById('mNext').className='arrow'+(monthAdd(UI.cursorMonth,1)>curMonth()?' dim':'');
+
+  /* 「列表 / 月历」切换只在明细页有意义。
+     图表页有自己的支出/收入/不计入切换，两个切换器同时出现会打架，
+     所以在图表页把它藏起来。 */
+  var tog = document.getElementById('viewTog');
+  if(tog){
+    tog.style.display = (UI.tab==='detail') ? 'flex' : 'none';
+    /* 同步高亮：从别的页面切回来时，按钮要显示当前视图 */
+    Array.prototype.forEach.call(tog.querySelectorAll('div'), function(x){
+      x.classList.toggle('on', x.getAttribute('data-v') === UI.view);
+    });
+  }
+
   Array.prototype.forEach.call(document.querySelectorAll('.tb[data-tab]'),function(el){
     el.classList.toggle('on',el.getAttribute('data-tab')===UI.tab);
   });
@@ -553,7 +566,7 @@ function render(){
 
 document.getElementById('mPrev').onclick=function(){ UI.cursorMonth=monthAdd(UI.cursorMonth,-1); render(); };
 
-/* 视图切换：列表 ⇄ 月历 */
+/* 视图切换：列表 ⇄ 月历（只切视图，不跳页——跳页交给底部标签栏） */
 Array.prototype.forEach.call(document.querySelectorAll('.view-tog div'), function(el){
   el.onclick = function(){
     UI.view = el.getAttribute('data-v');
@@ -561,7 +574,6 @@ Array.prototype.forEach.call(document.querySelectorAll('.view-tog div'), functio
     Array.prototype.forEach.call(document.querySelectorAll('.view-tog div'), function(x){
       x.classList.toggle('on', x.getAttribute('data-v') === UI.view);
     });
-    if(UI.tab !== 'detail'){ UI.tab = 'detail'; }
     render();
   };
 });
