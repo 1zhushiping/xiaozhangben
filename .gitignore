@@ -32,3 +32,33 @@ final*.png
 # Python
 __pycache__/
 *.pyc
+
+# 调试/截图临时目录
+_proto/
+_cmp/
+_dbg/
+_ui/
+_icon/
+_lucide/
+_vf/
+_pvf/
+_ex/
+_rg/
+_csv/
+_v9/
+*.tgz
+
+# 临时截图
+cmp_*.png
+ios*.png
+nosh*.png
+t[0-9].png
+ui_*.png
+new_*.png
+online_*.png
+import*.png
+excl*.png
+icons*.png
+lucide.png
+对比.png
+三版对比.png
