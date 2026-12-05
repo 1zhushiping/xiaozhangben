@@ -517,7 +517,6 @@ function renderMine(){
 
   html+='<div class="mine-list paper-card">'
     + '<div class="mi"><div class="mic">'+setIcon('storage')+'</div><div class="mit">数据存储</div><div class="miv">仅本机</div></div>'
-    + '<div class="mi" id="viewDesigns"><div class="mic">'+setIcon('about')+'</div><div class="mit">看看新版配色</div><div class="miv">预览 →</div></div>'
     + '<div class="mi"><div class="mic">'+setIcon('about')+'</div><div class="mit">小账本</div><div class="miv">v1.0</div></div>'
     + '</div>';
 
@@ -531,9 +530,6 @@ function renderMine(){
   document.getElementById('importWx').onclick=openImport;
   document.getElementById('exportCsv').onclick=exportCsv;
   document.getElementById('clearAll').onclick=clearAll;
-  /* 配色预览入口（临时保留，定稿后可删） */
-  var vd=document.getElementById('viewDesigns');
-  if(vd) vd.onclick=function(){ location.href='preview/nosh.html'; };
 }
 
 var topbar=document.getElementById('topbar');
@@ -853,6 +849,10 @@ function openAiSettings(){
     + '<div style="font-size:10.5px;color:var(--ink3);margin-bottom:5px">API Key</div>'
     + '<input id="aiKey" type="password" placeholder="粘贴你的 key" value="'+esc(AI_CFG.key||'')+'"'
     + ' style="width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:9px;font-size:12.5px;font-family:inherit;background:#FBF6EA;color:var(--ink);outline:none">'
+    /* 解释 API Key 是什么 —— 大部分用户第一眼不知道这要填什么 */
+    + '<div style="font-size:10.5px;color:var(--ink3);margin-top:6px;line-height:1.65">'
+    + '不知道这是什么？<b style="color:var(--ink2)">可以不填</b>。'
+    + '不填只影响陌生商户的分类准确度，<br>账单照样能导、账照样能记。</div>'
     + '<div id="aiKeyLink" style="font-size:10.5px;color:var(--ink3);margin-top:5px"></div></div>'
     + '<div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0">'
     + '<span style="font-size:12.5px">启用 AI 分类</span>'
