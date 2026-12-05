@@ -382,7 +382,7 @@ function renderMine(){
 
   html+='<div class="mine-list paper-card" style="margin-top:16px">'
     + '<div class="mi" id="importWx"><div class="mic" style="background:#E9F7F0">'+setIcon('importWx')+'</div>'
-    + '<div class="mit">从微信账单同步</div><div class="miv">Excel / CSV</div><div class="arw">›</div></div>'
+    + '<div class="mit">从账单同步</div><div class="miv">微信 / 支付宝</div><div class="arw">›</div></div>'
     + '<div class="mi" id="exportCsv"><div class="mic">'+setIcon('exportCsv')+'</div><div class="mit">导出 CSV</div>'
     + '<div class="miv">'+total+' 笔</div><div class="arw">›</div></div>'
     + '<div class="mi" id="clearAll"><div class="mic" style="background:#FBEBE8;color:#D9745F">'+setIcon('clearAll')+'</div>'
@@ -761,7 +761,7 @@ function openCats(){
   document.getElementById('cmClose').onclick=function(){ wrap.remove(); boxEl.style.width=''; closeDlg(true); render(); };
   paint();
 }
-/* ============ 微信账单导入 ============ */
+/* ============ 账单导入（微信 xlsx / 支付宝 csv） ============ */
 /* 实测格式：前若干行是说明，表头行含「交易时间」与「收/支」
    表头：交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注
    金额列可能写成 ¥12.00 或 12.00，收/支可能含空格 */
@@ -1046,6 +1046,39 @@ async function readXlsxRows(buf){
    
    全部本地计算，不联网。
    ============================================================ */
+
+/* 支付宝账单自带「交易分类」列（餐饮美食 / 交通出行 / 日用百货…），
+   这是支付宝官方打的标，比我们用关键词猜准确得多，所以优先级最高。
+   映射不上的再走关键词规则。 */
+var ALIPAY_CAT_MAP = {
+  '餐饮美食':   'e1',
+  '交通出行':   'e2',
+  '爱车养车':   'e2',
+  '日用百货':   'e3',
+  '服饰装扮':   'e3',
+  '数码电器':   'e3',
+  '美容美发':   'e3',
+  '母婴亲子':   'e3',
+  '宠物':       'e3',
+  '文化休闲':   'e4',
+  '运动户外':   'e4',
+  '酒店旅游':   'e4',
+  '住房物业':   'e5',
+  '生活服务':   'e5',
+  '水电煤缴费': 'e5',
+  '医疗健康':   'e6',
+  '教育培训':   'e7',
+  '图书文娱':   'e7',
+  '人情往来':   'e8',
+  '红包':       'e8',
+  '转账':       'n1',
+  '通讯':       'e9',
+  '充值缴费':   'e9',
+  '投资理财':   'i3',
+  '收入':       'i1',
+  '退款':       'i5',
+  '其他':       'e10'
+};
 
 /* 关键词 → 类别，带权重。
    权重 3 = 几乎确定（星巴克、地铁），2 = 比较可能，1 = 弱相关 */
@@ -1429,6 +1462,10 @@ function csvTextToRows(text){
 /* 核心：从「行数组」里抽出微信账单记录
    入参 rows 是二维数组（CSV 和 xlsx 都转成这个） */
 function parseWxBillRows(rows){
+  /* 找表头行。
+     微信表头含「交易时间」「收/支」；支付宝 CSV 表头在第 24 行左右，
+     列名是「交易时间 … 收/支 …」，同样能命中。
+     所以扫描范围要放到 40 行（支付宝前面说明文字更多）。 */
   var headerIdx = -1;
   for(var i = 0; i < Math.min(rows.length, 40); i++){
     var joined = (rows[i] || []).join('|');
@@ -1437,7 +1474,7 @@ function parseWxBillRows(rows){
     }
   }
   if(headerIdx === -1){
-    return {ok:false, err:'没找到表头（需要含「交易时间」和「收/支」的行）。确认是微信支付账单。'};
+    return {ok:false, err:'没找到表头（需要含「交易时间」和「收/支」的行）。确认是微信支付或支付宝账单。'};
   }
 
   /* 读微信自己写在表头前的汇总行，用来对账：
@@ -1471,17 +1508,24 @@ function parseWxBillRows(rows){
     }
     return -1;
   }
+  /* 列名要同时兼容微信(xlsx)和支付宝(csv)。
+   两边差异：
+     · 支付宝叫「交易分类」，微信没有这列（微信靠「交易类型」）
+     · 支付宝状态列叫「交易状态」，微信叫「当前状态」
+     · 支付宝单号叫「交易订单号」，微信叫「交易单号」
+     · 支付宝付款方式叫「收/付款方式」，微信叫「支付方式」 */
   var C = {
-    time:    col(['交易时间','时间']),
-    type:    col(['交易类型']),
-    who:     col(['交易对方','对方']),
-    prod:    col(['商品','商品说明']),
-    io:      col(['收/支','收支']),
-    amount:  col(['金额(元)','金额']),
-    pay:     col(['支付方式']),
-    status:  col(['当前状态','状态']),
-    orderNo: col(['交易单号']),
-    note:    col(['备注'])
+    time:     col(['交易时间','时间']),
+    type:     col(['交易类型']),
+    alipayCat:col(['交易分类']),         /* 支付宝独有：餐饮美食 / 交通出行… */
+    who:      col(['交易对方','对方']),
+    prod:     col(['商品','商品说明']),
+    io:       col(['收/支','收支']),
+    amount:   col(['金额(元)','金额']),
+    pay:      col(['收/付款方式','支付方式']),
+    status:   col(['交易状态','当前状态','状态']),
+    orderNo:  col(['交易订单号','交易单号']),
+    note:     col(['备注'])
   };
   if(C.time === -1 || C.amount === -1 || C.io === -1){
     return {ok:false, err:'缺少必要列（交易时间 / 收/支 / 金额）。当前表头：' + header.slice(0,8).join('、')};
@@ -1492,7 +1536,12 @@ function parseWxBillRows(rows){
     var f = rows[r] || [];
     if(!f.length) continue;
     var ioTxt = String(f[C.io] || '').replace(/\s/g, '');
-    if(ioTxt.indexOf('收入') === -1 && ioTxt.indexOf('支出') === -1) continue;
+    /* 收支列有三种值：
+       微信：收入 / 支出 / /（中性）
+       支付宝：收入 / 支出 / 不计收支
+       只认「收入/支出」会把支付宝的中性交易整行跳过，所以要把「不计收支」也算进来。 */
+    var isNeutralIo = /不计收支|不计入|中性/.test(ioTxt);
+    if(ioTxt.indexOf('收入') === -1 && ioTxt.indexOf('支出') === -1 && !isNeutralIo) continue;
 
     /* 时间有两种可能：
        1) 文本 "2026-12-04 13:33:43"（CSV，或 xlsx 里存成字符串）
@@ -1526,7 +1575,8 @@ function parseWxBillRows(rows){
 
     var status = String(f[C.status] || '').trim();
     var isRefund = /已全额退款|已退款|退款成功/.test(status);
-    var type = ioTxt.indexOf('收入') !== -1 ? 'income' : 'expense';
+    var type = isNeutralIo ? 'none'
+             : (ioTxt.indexOf('收入') !== -1 ? 'income' : 'expense');
     var tradeType = String(f[C.type] || '').trim();
     var who = String(f[C.who] || '').trim();
     var prod = String(f[C.prod] || '').trim();
@@ -1539,22 +1589,42 @@ function parseWxBillRows(rows){
        用户一看数字不对就不敢用了。
 
        但留了出口：导入后可以手动把某笔改成收入/支出。 */
-    var isSelfTransfer = /信用卡还款|亲情卡|零钱提现|零钱充值|理财通|买入|卖出|转入零钱通|零钱通转出/.test(tradeType)
+    /* 判断是否「不计入收支」。
+       微信口径：把「转账」「零钱提现」「理财通」「信用卡还款」当中性交易。
+       支付宝口径：账单里直接标「不计收支」，另外「充值」「提现」「转账」也算中性。
+       我们跟随各自平台的口径，否则月度收支会和账单对不上。 */
+    var isSelfTransfer = /信用卡还款|亲情卡|零钱提现|零钱充值|理财通|买入|卖出|转入零钱通|零钱通转出|提现|充值/.test(tradeType)
                       || /信用卡还款/.test(who);
-    /* 转账：微信一律算中性。
+    /* 转账：微信是「转账」，支付宝是「转账」或交易分类为「转账」。
        例外：商品/备注里明显写了工资、奖金、劳务报酬的，算真实收入 */
-    var isPlainTransfer = /^转账$/.test(tradeType)
+    var isPlainTransfer = (/^转账$/.test(tradeType) || aliCat === '转账')
                       && !/工资|薪|奖金|劳务|报销|稿费/.test(prod + note + who);
-    var isNeutral = isSelfTransfer || isPlainTransfer;
+
+    /* 支付宝已经明确标了「不计收支」，直接采纳，不用再猜 */
+    var isNeutral = isNeutralIo || isSelfTransfer || isPlainTransfer;
     var recType = isNeutral ? 'none' : type;
 
     var catId, catScore = 99, catReason = '';
+
+    /* 支付宝账单自带官方分类，先用它（准确度最高）；
+       微信没有这列，会走下面的关键词规则 */
+    var aliCat = C.alipayCat !== -1 ? String(f[C.alipayCat] || '').trim() : '';
+    var aliMapped = aliCat ? ALIPAY_CAT_MAP[aliCat] : null;
+
     if(recType === 'expense'){
-      var cr = classifyExpense(tradeType, who, prod);
-      catId = cr.catId; catScore = cr.score; catReason = cr.reason || '';
+      if(aliMapped && aliMapped.charAt(0) === 'e'){
+        catId = aliMapped; catScore = 99; catReason = '支付宝分类「'+aliCat+'」';
+      } else {
+        var cr = classifyExpense(tradeType, who, prod);
+        catId = cr.catId; catScore = cr.score; catReason = cr.reason || '';
+      }
     } else if(recType === 'income'){
-      var ir = classifyIncome(tradeType, who, prod);
-      catId = ir.catId; catScore = ir.score;
+      if(aliMapped && (aliMapped.charAt(0) === 'i')){
+        catId = aliMapped; catScore = 99; catReason = '支付宝分类「'+aliCat+'」';
+      } else {
+        var ir = classifyIncome(tradeType, who, prod);
+        catId = ir.catId; catScore = ir.score;
+      }
     } else {
       catId = 'n1';
     }
@@ -1622,7 +1692,7 @@ function readFileAsText(file){
 }
 
 function openImport(){
-  document.getElementById('dlgTitle').textContent='从微信账单同步';
+  document.getElementById('dlgTitle').textContent='从账单同步';
   document.getElementById('dlgText').style.display='none';
   document.getElementById('dlgInput').style.display='none';
   document.getElementById('dlgBtns').innerHTML='<div id="imCancel">取消</div><div class="pri" id="imPick">选择文件</div>';
@@ -1632,14 +1702,22 @@ function openImport(){
 
   var old=document.getElementById('imWrap'); if(old) old.remove();
   var wrap=document.createElement('div'); wrap.id='imWrap';
-  wrap.innerHTML='<div style="padding:0 18px 16px;text-align:left;font-size:11.5px;line-height:1.85;color:var(--ink2)">'
-    + '<div style="background:rgba(43,196,138,.07);border-radius:10px;padding:11px 12px;margin-bottom:12px">'
-    + '<b style="color:var(--ink)">微信 → 我 → 服务 → 钱包 → 账单</b><br>'
-    + '右上角「···」→ 账单下载 → 用于个人对账<br>'
-    + '选时间 → 填邮箱 → 验证身份<br>'
-    + '邮件收到压缩包，解压出文件直接导入</div>'
+  wrap.innerHTML='<div style="padding:0 18px 16px;text-align:left;font-size:11.5px;line-height:1.8;color:var(--ink2)">'
+
+    + '<div style="background:#FDEDDF;border-radius:12px;padding:11px 12px;margin-bottom:9px">'
+    + '<b style="color:var(--ink)">微信</b><br>'
+    + '我 → 服务 → 钱包 → 账单 → 右上角「···」<br>'
+    + '→ 账单下载 → 用于个人对账 → 填邮箱<br>'
+    + '<span style="color:var(--ink3)">收到压缩包，解压出的 .xlsx 直接导入</span></div>'
+
+    + '<div style="background:#E4EFF5;border-radius:12px;padding:11px 12px;margin-bottom:12px">'
+    + '<b style="color:var(--ink)">支付宝</b><br>'
+    + '我的 → 账单 → 右上角「···」<br>'
+    + '→ 开具交易流水证明 → 用于个人对账<br>'
+    + '<span style="color:var(--ink3)">解压出的 .csv 直接导入（不用转编码）</span></div>'
+
     + '<div id="imStatus" style="color:var(--ink3)">'
-    + '<b style="color:var(--ink)">Excel 和 CSV 都支持</b>，自动按交易单号去重。<br>'
+    + '<b style="color:var(--ink)">两个平台都能导</b>，按交易单号自动去重。<br>'
     + '<span style="color:var(--ink3)">.xlsx / .xlsm / .csv / .txt 都可以</span></div>'
     + '</div>'
     + '<input type="file" id="imFile" accept=".xlsx,.xlsm,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" style="display:none">';
