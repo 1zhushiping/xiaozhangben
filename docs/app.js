@@ -366,6 +366,7 @@ function renderMine(){
 
   html+='<div class="mine-list paper-card">'
     + '<div class="mi"><div class="mic">'+setIcon('storage')+'</div><div class="mit">数据存储</div><div class="miv">仅本机</div></div>'
+    + '<div class="mi" id="viewDesigns"><div class="mic">'+setIcon('about')+'</div><div class="mit">看看新版配色</div><div class="miv">预览 →</div></div>'
     + '<div class="mi"><div class="mic">'+setIcon('about')+'</div><div class="mit">小账本</div><div class="miv">v1.0</div></div>'
     + '</div>';
 
@@ -379,6 +380,9 @@ function renderMine(){
   document.getElementById('importWx').onclick=openImport;
   document.getElementById('exportCsv').onclick=exportCsv;
   document.getElementById('clearAll').onclick=clearAll;
+  /* 配色预览入口（临时保留，定稿后可删） */
+  var vd=document.getElementById('viewDesigns');
+  if(vd) vd.onclick=function(){ location.href='preview/nosh.html'; };
 }
 
 var topbar=document.getElementById('topbar');
