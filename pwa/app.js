@@ -197,8 +197,8 @@ function renderDetail(){
 
   if(!recs.length){
     html+='<div class="empty"><div class="art">📜</div><h3>这张纸还是空的</h3>'
-      + '<p>点下面的「+」记下第一笔<br>或者先看看排好版的样子</p>'
-      + '<div class="demo" id="loadDemo">导入示例数据</div></div>';
+      + '<p>点下面的「+」记下第一笔<br>或者从微信 / 支付宝账单导进来</p>'
+      + '<div class="demo" id="emptyImport">从账单导入</div></div>';
   }else if(UI.view === 'cal'){
     /* ============ 月历视图 ============
        每天一格，格子里显示当天支出或收入，点了展开当天明细。
@@ -226,7 +226,7 @@ function renderDetail(){
     html+='<div class="tip">共 '+recs.length+' 笔　·　长按一行可以快速删除</div>';
   }
   document.getElementById('scroller').innerHTML=html;
-  var d=document.getElementById('loadDemo'); if(d) d.onclick=loadDemo;
+  var d=document.getElementById('emptyImport'); if(d) d.onclick=openImport;
   bindCalendar(ym, recs);
 }
 
@@ -2145,72 +2145,6 @@ function clearAll(){
   });
 }
 
-/* 示例数据 */
-function loadDemo(){
-  var now=new Date();
-  var maxDay=now.getDate();
-  /* 按「本月几号」生成，第 0 号自动落到上月最后一天，天然不越界 */
-  function dt(day,h,m){
-    if(day < 1) day = 1;
-    return new Date(now.getFullYear(),now.getMonth(),day,h,m,0,0);
-  }
-  /* 以「今天」为基准往前推 n 天，保证任何日期导入都有今天的记录 */
-  function daysAgo(n,h,m){
-    var d = new Date(now.getFullYear(),now.getMonth(),now.getDate()-n,h,m,0,0);
-    return d;
-  }
-  function push(d,type,cat,amt,note){
-    /* 不去按月份过滤：往前推的日期可能落到上月，
-       保留下来，用户切到上月也能看到，数据更完整 */
-    S.records.push({
-      id:'d'+d.getTime()+Math.floor(Math.random()*999),
-      date:d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()),
-      type:type,catId:cat,amount:amt,note:note,ts:d.getTime()
-    });
-  }
-  /* 今天 3 笔 */
-  push(daysAgo(0, 8,12),  'expense','e1', 1250, '豆浆油条');
-  push(daysAgo(0, 12,30), 'expense','e1', 3200, '楼下快餐');
-  push(daysAgo(0, 18,40), 'expense','e2', 600,  '地铁往返');
-  /* 昨天 3 笔 */
-  push(daysAgo(1, 9,20),  'expense','e9', 5000, '话费充值');
-  push(daysAgo(1, 19,5),  'expense','e3', 19900,'洗衣液和纸巾');
-  push(daysAgo(1, 12,20), 'expense','e1', 2800, '麻辣烫');
-  /* 前天 3 笔（含一笔收入） */
-  push(daysAgo(2, 21,0),  'expense','e4', 6800, '电影票两张');
-  push(daysAgo(2, 10,0),  'income','i2', 28000, '周末兼职');
-  push(daysAgo(2, 20,30), 'expense','e1', 8600, '和朋友吃火锅');
-  /* 更早的零散记录，可能落到上月，保留下来 */
-  push(daysAgo(4, 9,15),  'expense','e6', 4500, '感冒药');
-  push(daysAgo(4, 14,0),  'none','n1', 50000, '转给爸妈');
-  push(daysAgo(6, 16,20), 'expense','e5', 280000,'房租');
-  push(daysAgo(7, 13,0),  'expense','e7', 12800,'技术书两本');
-  push(daysAgo(8, 19,30), 'income','i4', 6600,  '生日红包');
-  push(daysAgo(10,15,10), 'expense','e8', 30000, '同事结婚随礼');
-  push(daysAgo(12,21,15), 'expense','e4', 9900, '剧本杀');
-  push(daysAgo(14,14,0),  'expense','e3', 4500, '拖鞋');
-
-  /* 历史月份：让趋势图有东西看 */
-  function addMonthsAgo(n, day, type, cat, amt, note){
-    var x=new Date(now.getFullYear(),now.getMonth()-n,day,12,0,0);
-    if(x.getDate() !== day) return;
-    S.records.push({
-      id:'h'+x.getTime()+Math.floor(Math.random()*999),
-      date:x.getFullYear()+'-'+pad(x.getMonth()+1)+'-'+pad(x.getDate()),
-      type:type, catId:cat, amount:amt, note:note, ts:x.getTime()
-    });
-  }
-  addMonthsAgo(1, 6,  'expense','e5', 280000,'房租');
-  addMonthsAgo(1, 12, 'expense','e1', 68500, '日常吃饭');
-  addMonthsAgo(1, 20, 'expense','e3', 43200, '换季衣服');
-  addMonthsAgo(2, 8,  'expense','e5', 280000,'房租');
-  addMonthsAgo(2, 18, 'expense','e1', 59600, '日常吃饭');
-  addMonthsAgo(3, 5,  'expense','e5', 280000,'房租');
-  addMonthsAgo(3, 22, 'expense','e4', 36000, '看演出');
-
-  if(!S.budget) S.budget=350000;
-  save(); UI.cursorMonth=curMonth(); UI.tab='detail'; render(); toast('示例数据已导入');
-}
 
 load(); render();
 
