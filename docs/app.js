@@ -1664,7 +1664,15 @@ function parseWxBillRows(rows){
     }
 
     /* 备注优先用商品名，其次对方 */
+    /* 备注：
+       微信给转账写的商品名是「转账备注:微信转账」这种，去掉前缀后只剩「微信转账」，
+       放在账本里是噪音。有真实备注（如「生日快乐」）才保留。
+       支付宝同理，商品说明是「转账」时没有信息量。 */
     var finalNote = (prod || who || note).replace(/\s+/g,' ').trim();
+    finalNote = finalNote.replace(/^转账备注[:：]\s*/, '');          /* 去前缀 */
+    finalNote = finalNote.replace(/^(微信转账|转账|收款|付款)$/, ''); /* 去无信息量的词 */
+    if(!finalNote) finalNote = who || prod || '';
+    if(finalNote === '微信转账' || finalNote === '转账') finalNote = '';
     if(finalNote.length > 20) finalNote = finalNote.slice(0,20);
 
     var orderNo = String(f[C.orderNo] || '').trim().replace(/^["']|["']$/g,'').replace(/\s/g,'');
