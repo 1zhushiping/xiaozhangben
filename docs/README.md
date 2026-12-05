@@ -88,3 +88,15 @@ docs/
 
 图标以 SVG path 形式内联在 `app.js` 的 `CAT_ICON_SVG` 与 `SET_ICON_SVG` 中，
 未做视觉修改，仅将 `stroke-width` 由 2 调整为 1.75 以适配界面。
+
+## 相关文档
+
+| 文档 | 说明 |
+|---|---|
+| `USER-GUIDE.md` | **安装与使用说明**（用户向，iOS / 安卓步骤、常见问题） |
+| `CHANGELOG-20261206.md` | v21 更新说明（团队向，含可直接转发的速览） |
+| `OPEN-SOURCE-BENCHMARK.md` | 9 个开源记账 App 功能对比 |
+| `CODE-REUSE.md` | 开源项目许可证核实（哪些代码可用） |
+| `ART-RESOURCES.md` | 图标与美术资源库 |
+| `DESIGN-REVIEW.md` | 排版量化诊断与改进方向 |
+| `SMART-CATEGORY.md` | 智能分类规则说明 |
