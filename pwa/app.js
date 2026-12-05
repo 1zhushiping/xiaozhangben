@@ -512,10 +512,13 @@ function openSheet(rec){
   document.getElementById('dateInput').value=E.date;
   refreshType(); refreshCats(); refreshAmount(); refreshDate();
   mask.classList.add('open'); sheet.classList.add('open');
+  pushUiState();   /* 安卓返回键能关掉它，而不是退出 App */
 }
 function closeSheet(){
+  var wasOpen = sheet.classList.contains('open');
   mask.classList.remove('open'); sheet.classList.remove('open');
   if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  if(wasOpen) popUiStateSilently();
 }
 document.getElementById('btnAdd').onclick=function(){ openSheet(null); };
 document.getElementById('sheetClose').onclick=closeSheet;
@@ -588,13 +591,55 @@ document.getElementById('sheetDel').onclick=function(){
 
 /* 弹窗 */
 var dlg=document.getElementById('dlg'), dlgResolve=null;
-function closeDlg(v){ dlg.classList.remove('open'); if(dlgResolve){ var f=dlgResolve; dlgResolve=null; f(v); } }
+
+/* ============================================================
+   安卓返回键支持
+   ------------------------------------------------------------
+   安卓的物理/手势返回键会直接退出整个 PWA，而 iOS 没有返回键。
+   如果不处理，安卓用户打开「记一笔」时误按返回，App 直接退出、
+   正在输入的内容全丢——这是安卓上最影响体验的一点。
+
+   做法：打开面板时往历史栈压一条记录，按返回时 popstate 触发，
+   我们把它拦截成「关闭面板」，只有面板都关着时才真的退出。
+   ============================================================ */
+var UI_HIST = '__ui_open__';
+function pushUiState(){
+  try{
+    if(!history.state || history.state.ui !== UI_HIST){
+      history.pushState({ui: UI_HIST}, '');
+    }
+  }catch(e){}
+}
+function popUiStateSilently(){
+  /* 面板是被用户点「关闭」关掉的，要主动把刚才压的历史记录弹掉，
+     否则用户再按一次返回会看到「没反应」 */
+  try{
+    if(history.state && history.state.ui === UI_HIST) history.back();
+  }catch(e){}
+}
+window.addEventListener('popstate', function(){
+  /* 用户按了返回键 → 从内到外依次关闭 */
+  if(dlg && dlg.classList.contains('open')){ closeDlg(null); return; }
+  if(sheet && sheet.classList.contains('open')){ closeSheet(); return; }
+  /* 没有弹窗了，这一下就是真的要退出 */
+});
+function openDlgInternal(){
+  var wasOpen = dlg.classList.contains('open');
+  dlg.classList.add('open');
+  if(!wasOpen) pushUiState();    /* 安卓返回键能关掉 */
+}
+function closeDlg(v){
+  var wasOpen = dlg.classList.contains('open');
+  dlg.classList.remove('open');
+  if(wasOpen) popUiStateSilently();
+  if(dlgResolve){ var f=dlgResolve; dlgResolve=null; f(v); }
+}
 function askConfirm(title,text,okLabel){
   document.getElementById('dlgTitle').textContent=title;
   var p=document.getElementById('dlgText'); p.style.display=text?'block':'none'; p.textContent=text||'';
   document.getElementById('dlgInput').style.display='none';
   document.getElementById('dlgBtns').innerHTML='<div id="dCancel">取消</div><div class="'+(okLabel==='删除'?'dgr':'pri')+'" id="dOk">'+(okLabel||'确定')+'</div>';
-  dlg.classList.add('open');
+  openDlgInternal();
   document.getElementById('dCancel').onclick=function(){ closeDlg(false); };
   document.getElementById('dOk').onclick=function(){ closeDlg(true); };
   return new Promise(function(res){ dlgResolve=res; });
@@ -605,7 +650,7 @@ function askInput(title,ph,val,okLabel){
   var inp=document.getElementById('dlgInput');
   inp.style.display='block'; inp.type='text'; inp.placeholder=ph||''; inp.value=val||'';
   document.getElementById('dlgBtns').innerHTML='<div id="dCancel">取消</div><div class="pri" id="dOk">'+(okLabel||'确定')+'</div>';
-  dlg.classList.add('open');
+  openDlgInternal();
   setTimeout(function(){ inp.focus(); },60);
   document.getElementById('dCancel').onclick=function(){ closeDlg(null); };
   document.getElementById('dOk').onclick=function(){ closeDlg(inp.value); };
@@ -635,7 +680,7 @@ function openAiSettings(){
   document.getElementById('dlgText').style.display='none';
   document.getElementById('dlgInput').style.display='none';
   document.getElementById('dlgBtns').innerHTML='<div id="aiClose">关闭</div>';
-  dlg.classList.add('open');
+  openDlgInternal();
   var boxEl=dlg.querySelector('.dlg-box');
   boxEl.style.width='340px';
 
@@ -715,7 +760,7 @@ function openCats(){
   document.getElementById('dlgText').style.display='none';
   document.getElementById('dlgInput').style.display='none';
   document.getElementById('dlgBtns').innerHTML='<div class="pri" id="cmClose">完成</div>';
-  dlg.classList.add('open');
+  openDlgInternal();
   var boxEl=dlg.querySelector('.dlg-box');
   var old=document.getElementById('cmWrap'); if(old) old.remove();
   var wrap=document.createElement('div'); wrap.id='cmWrap';
@@ -1738,7 +1783,7 @@ function openImport(){
   document.getElementById('dlgText').style.display='none';
   document.getElementById('dlgInput').style.display='none';
   document.getElementById('dlgBtns').innerHTML='<div id="imCancel">取消</div><div class="pri" id="imPick">选择文件</div>';
-  dlg.classList.add('open');
+  openDlgInternal();
   var boxEl=dlg.querySelector('.dlg-box');
   boxEl.style.width='330px';
 

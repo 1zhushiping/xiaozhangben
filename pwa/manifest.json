@@ -1,13 +1,13 @@
 {
   "name": "小账本",
   "short_name": "小账本",
-  "description": "从微信钱包记账本摘出来的独立记账 App，支持导入微信账单",
+  "description": "小账本 · 支持导入微信和支付宝账单的本地记账 App",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F7F0E1",
-  "theme_color": "#2BC48A",
+  "background_color": "#FBF6EF",
+  "theme_color": "#A9714B",
   "lang": "zh-CN",
   "categories": [
     "finance",
@@ -58,5 +58,6 @@
         }
       ]
     }
-  ]
+  ],
+  "id": "./"
 }
