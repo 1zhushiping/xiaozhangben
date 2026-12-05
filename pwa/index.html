@@ -105,6 +105,12 @@
   .rows{margin-top:9px}
   .row{display:flex;align-items:center;gap:12px;padding:9px 6px;cursor:pointer;border-radius:11px}
   .row:active{background:rgba(60,51,43,.04)}
+  /* 分类图标（Lucide SVG）：尺寸跟随容器，颜色继承文字色 */
+  .ci-svg{width:21px;height:21px;display:block;color:var(--mint-d)}
+  .ico .ci-svg{width:21px;height:21px}
+  .cat .ci-svg{width:22px;height:22px}
+  .cm-row .ci-svg{width:17px;height:17px}
+
   .ico{width:39px;height:39px;border-radius:12px;display:grid;place-items:center;font-size:19px;flex:none}
   .rmain{flex:1;min-width:0}
   .rname{font-size:14.5px;font-weight:500;line-height:1.25}
@@ -180,7 +186,8 @@
   .mi{display:flex;align-items:center;gap:12px;padding:13px 15px;cursor:pointer;position:relative}
   .mi:active{background:rgba(60,51,43,.035)}
   .mi+.mi:before{content:"";position:absolute;top:0;left:50px;right:15px;height:1px;background:var(--line)}
-  .mi .mic{width:29px;height:29px;border-radius:9px;display:grid;place-items:center;font-size:15px;flex:none;background:#F5EFE2}
+  .mi .mic{width:29px;height:29px;border-radius:9px;display:grid;place-items:center;font-size:15px;flex:none;background:#F5EFE2;color:var(--mint-d)}
+  .mi-svg{width:16px;height:16px;display:block}
   .mi .mit{flex:1;font-size:14.5px}
   .mi .miv{font-size:12.5px;color:var(--ink2);font-variant-numeric:tabular-nums}
   .mi .arw{color:var(--ink3);font-size:12px}

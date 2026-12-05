@@ -11,6 +11,62 @@ var DEFAULT_CATS = {
 };
 var TYPE_LABEL = {expense:'支出',income:'收入',none:'不计入'};
 
+/* 分类图标：Lucide 线性图标（ISC + MIT 双许可，可商用）
+   从 lucide-static 1.88.0 提取，stroke-width 调成 1.75 更细腻 */
+var CAT_ICON_SVG = {
+  e1: "<path d=\"M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2\" />\n  <path d=\"M7 2v20\" />\n  <path d=\"M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2zm0 0v7\" />",
+  e2: "<path d=\"M8 3.1V7a4 4 0 0 0 8 0V3.1\" />\n  <path d=\"m9 15-1-1\" />\n  <path d=\"m15 15 1-1\" />\n  <path d=\"M9 19c-2.8 0-5-2.2-5-5v-4a8 8 0 0 1 16 0v4c0 2.8-2.2 5-5 5Z\" />\n  <path d=\"m8 19-2 3\" />\n  <path d=\"m16 19 2 3\" />",
+  e3: "<path d=\"M16 10a4 4 0 0 1-8 0\" />\n  <path d=\"M3.103 6.034h17.794\" />\n  <path d=\"M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z\" />",
+  e4: "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M7 3v18\" />\n  <path d=\"M3 7.5h4\" />\n  <path d=\"M3 12h18\" />\n  <path d=\"M3 16.5h4\" />\n  <path d=\"M17 3v18\" />\n  <path d=\"M17 7.5h4\" />\n  <path d=\"M17 16.5h4\" />",
+  e5: "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" />\n  <path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" />",
+  e6: "<path d=\"m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7\" />\n  <path d=\"m8.5 8.5 7 7\" />",
+  e7: "<path d=\"M12 5v16\" />\n  <path d=\"M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z\" />",
+  e8: "<path d=\"M12 7v14\" />\n  <path d=\"M20 11v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8\" />\n  <path d=\"M7.5 7a1 1 0 0 1 0-5A4.8 8 0 0 1 12 7a4.8 8 0 0 1 4.5-5 1 1 0 0 1 0 5\" />\n  <rect x=\"3\" y=\"7\" width=\"18\" height=\"4\" rx=\"1\" />",
+  e9: "<path d=\"M2 20h.01\" />\n  <path d=\"M7 20v-4\" />\n  <path d=\"M12 20v-8\" />\n  <path d=\"M17 20V8\" />\n  <path d=\"M22 4v16\" />",
+  e10: "<circle cx=\"12\" cy=\"12\" r=\"1\" />\n  <circle cx=\"12\" cy=\"12\" r=\"10\" />",
+  i1: "<path d=\"M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1\" />\n  <path d=\"M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4\" />",
+  i2: "<path d=\"M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16\" />\n  <rect width=\"20\" height=\"14\" x=\"2\" y=\"6\" rx=\"2\" />",
+  i3: "<path d=\"M16 7h6v6\" />\n  <path d=\"m22 7-8.5 8.5-5-5L2 17\" />",
+  i4: "<path d=\"m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7\" />\n  <rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" />",
+  i5: "<path d=\"m17 2 4 4-4 4\" />\n  <path d=\"M3 11v-1a4 4 0 0 1 4-4h14\" />\n  <path d=\"m7 22-4-4 4-4\" />\n  <path d=\"M21 13v1a4 4 0 0 1-4 4H3\" />",
+  i6: "<circle cx=\"12\" cy=\"12\" r=\"1\" />\n  <circle cx=\"12\" cy=\"12\" r=\"10\" />",
+  n1: "<path d=\"M8 3 4 7l4 4\" />\n  <path d=\"M4 7h16\" />\n  <path d=\"m16 21 4-4-4-4\" />\n  <path d=\"M20 17H4\" />",
+  n2: "<rect width=\"20\" height=\"14\" x=\"2\" y=\"5\" rx=\"2\" />\n  <line x1=\"2\" x2=\"22\" y1=\"10\" y2=\"10\" />\n  <path d=\"M6 14h2\" />",
+  n3: "<path d=\"M11 15h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 17\" />\n  <path d=\"m7 21 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9\" />\n  <path d=\"m2 16 6 6\" />\n  <circle cx=\"16\" cy=\"9\" r=\"2.9\" />\n  <circle cx=\"6\" cy=\"5\" r=\"3\" />",
+  n4: "<circle cx=\"12\" cy=\"12\" r=\"1\" />\n  <circle cx=\"12\" cy=\"12\" r=\"10\" />",
+};
+
+/* 渲染分类图标 */
+function catIcon(catId, cls){
+  var inner = CAT_ICON_SVG[catId];
+  if(!inner) return '';
+  return '<svg class="ci-svg' + (cls ? ' ' + cls : '') + '"'
+    + ' viewBox="0 0 24 24" fill="none" stroke="currentColor"'
+    + ' stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">'
+    + inner + '</svg>';
+}
+
+/* 设置项图标（同样来自 Lucide） */
+var SET_ICON_SVG = {
+  setBudget: "<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <circle cx=\"12\" cy=\"12\" r=\"6\" />\n  <circle cx=\"12\" cy=\"12\" r=\"2\" />",
+  setCats: "<path d=\"M13.172 2a2 2 0 0 1 1.414.586l6.71 6.71a2.4 2.4 0 0 1 0 3.408l-4.592 4.592a2.4 2.4 0 0 1-3.408 0l-6.71-6.71A2 2 0 0 1 6 9.172V3a1 1 0 0 1 1-1z\" />\n  <path d=\"M2 7v6.172a2 2 0 0 0 .586 1.414l6.71 6.71a2.4 2.4 0 0 0 3.191.193\" />\n  <circle cx=\"10.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\" />",
+  setAi: "<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\" />\n  <path d=\"M20 2v4\" />\n  <path d=\"M22 4h-4\" />\n  <circle cx=\"4\" cy=\"20\" r=\"2\" />",
+  importWx: "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" />\n  <path d=\"M21 3v5h-5\" />\n  <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" />\n  <path d=\"M8 16H3v5\" />",
+  exportCsv: "<path d=\"M12 3v12\" />\n  <path d=\"m17 8-5-5-5 5\" />\n  <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" />",
+  clearAll: "<path d=\"M10 11v6\" />\n  <path d=\"M14 11v6\" />\n  <path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" />\n  <path d=\"M3 6h18\" />\n  <path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" />",
+  storage: "<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\" />\n  <path d=\"M7 11V7a5 5 0 0 1 10 0v4\" />",
+  about: "<path d=\"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z\" />\n  <path d=\"M12 22V12\" />\n  <polyline points=\"3.29 7 12 12 20.71 7\" />\n  <path d=\"m7.5 4.27 9 5.15\" />",
+};
+
+function setIcon(key){
+  var inner = SET_ICON_SVG[key];
+  if(!inner) return '';
+  return '<svg class="mi-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"'
+    + ' stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">'
+    + inner + '</svg>';
+}
+
+
 var S = { records:[], cats:JSON.parse(JSON.stringify(DEFAULT_CATS)), budget:0, learned:{} };
 var UI = { tab:'detail', chartType:'expense', cursorMonth:'' };
 
@@ -127,7 +183,7 @@ function renderDetail(){
         var sign = r.type==='expense' ? '-' : (r.type==='income' ? '+' : '');
         var cls = r.type==='expense' ? '' : (r.type==='income' ? ' inc' : ' non');
         html+='<div class="row" data-id="'+r.id+'">'
-          + '<div class="ico" style="background:'+catBg(r.type,r.catId)+'">'+c.icon+'</div>'
+          + '<div class="ico" style="background:'+catBg(r.type,r.catId)+'">'+catIcon(r.catId)+'</div>'
           + '<div class="rmain"><div class="rname">'+esc(c.name)+'</div>'
           + '<div class="rnote">'+(r.note?esc(r.note):(r.type==='none'?'不计入收支':'&nbsp;'))+'</div></div>'
           + '<div class="ramt'+cls+'">'+sign+'¥'+fmt(r.amount)+'</div></div>';
@@ -220,7 +276,7 @@ function renderChart(){
     var c=catById(t,id), col=catColor(t,id);
     var pct=Math.round(agg[id]/shownTotal*100);
     var barW=Math.max(4, Math.round(agg[id]/topAmount*100));
-    html+='<div class="rank-row"><div class="ico" style="background:'+catBg(t,id)+'">'+c.icon+'</div>'
+    html+='<div class="rank-row"><div class="ico" style="background:'+catBg(t,id)+'">'+catIcon(id)+'</div>'
       + '<div class="bar-wrap"><div class="bar-top"><div><span class="n">'+esc(c.name)+'</span><span class="p">'+pct+'%</span></div>'
       + '<span class="a">¥'+fmt(agg[id])+'</span></div>'
       + '<div class="bar-bg"><div class="bar-fg" style="width:'+barW+'%;background:'+col+'"></div></div></div></div>';
@@ -291,26 +347,26 @@ function renderMine(){
     + '</div>';
 
   html+='<div class="mine-list paper-card">'
-    + '<div class="mi" id="setBudget"><div class="mic">🎯</div><div class="mit">本月预算</div>'
+    + '<div class="mi" id="setBudget"><div class="mic">'+setIcon('setBudget')+'</div><div class="mit">本月预算</div>'
     + '<div class="miv">'+(S.budget>0?'¥'+fmt(S.budget):'未设置')+'</div><div class="arw">›</div></div>'
-    + '<div class="mi" id="setCats"><div class="mic">🏷</div><div class="mit">分类管理</div>'
+    + '<div class="mi" id="setCats"><div class="mic">'+setIcon('setCats')+'</div><div class="mit">分类管理</div>'
     + '<div class="miv">'+(S.cats.expense.length+S.cats.income.length+S.cats.none.length)+' 个</div><div class="arw">›</div></div>'
-    + '<div class="mi" id="setAi"><div class="mic" style="background:#EAF1FB">✨</div><div class="mit">AI 智能分类</div>'
+    + '<div class="mi" id="setAi"><div class="mic" style="background:#EAF1FB;color:#5B7FC7">'+setIcon('setAi')+'</div><div class="mit">AI 智能分类</div>'
     + '<div class="miv">'+(AI_CFG.enabled && AI_CFG.key ? '已开启' : '未开启')+'</div><div class="arw">›</div></div>'
     + '</div>';
 
   html+='<div class="mine-list paper-card" style="margin-top:16px">'
-    + '<div class="mi" id="importWx"><div class="mic" style="background:#E9F7F0">🔄</div>'
+    + '<div class="mi" id="importWx"><div class="mic" style="background:#E9F7F0">'+setIcon('importWx')+'</div>'
     + '<div class="mit">从微信账单同步</div><div class="miv">Excel / CSV</div><div class="arw">›</div></div>'
-    + '<div class="mi" id="exportCsv"><div class="mic">📤</div><div class="mit">导出 CSV</div>'
+    + '<div class="mi" id="exportCsv"><div class="mic">'+setIcon('exportCsv')+'</div><div class="mit">导出 CSV</div>'
     + '<div class="miv">'+total+' 笔</div><div class="arw">›</div></div>'
-    + '<div class="mi" id="clearAll"><div class="mic" style="background:#FBEBE8">🗑</div>'
+    + '<div class="mi" id="clearAll"><div class="mic" style="background:#FBEBE8;color:#D9745F">'+setIcon('clearAll')+'</div>'
     + '<div class="mit" style="color:var(--red)">清空所有数据</div><div class="arw">›</div></div>'
     + '</div>';
 
   html+='<div class="mine-list paper-card">'
-    + '<div class="mi"><div class="mic">🔒</div><div class="mit">数据存储</div><div class="miv">仅本机</div></div>'
-    + '<div class="mi"><div class="mic">📦</div><div class="mit">小账本</div><div class="miv">v1.0</div></div>'
+    + '<div class="mi"><div class="mic">'+setIcon('storage')+'</div><div class="mit">数据存储</div><div class="miv">仅本机</div></div>'
+    + '<div class="mi"><div class="mic">'+setIcon('about')+'</div><div class="mit">小账本</div><div class="miv">v1.0</div></div>'
     + '</div>';
 
   html+='<div class="tip">所有账目只留在这台设备的本地存储里，<br>不上传、不联网。</div>';
@@ -389,7 +445,7 @@ function refreshCats(){
   if(!E.catId && arr.length) E.catId=arr[0].id;
   box.innerHTML=arr.map(function(c,i){
     var on=c.id===E.catId?' on':'';
-    return '<div class="cat'+on+'" data-cid="'+c.id+'"><div class="ci">'+c.icon+'</div><div class="cn">'+esc(c.name)+'</div></div>';
+    return '<div class="cat'+on+'" data-cid="'+c.id+'"><div class="ci">'+catIcon(c.id)+'</div><div class="cn">'+esc(c.name)+'</div></div>';
   }).join('');
   Array.prototype.forEach.call(box.querySelectorAll('.cat'),function(el){
     el.onclick=function(){ E.catId=el.getAttribute('data-cid'); refreshCats(); };
@@ -631,7 +687,7 @@ function openCats(){
   function paint(){
     var arr=S.cats[cmType];
     document.getElementById('cmList').innerHTML=arr.map(function(c){
-      return '<div class="cm-row"><div class="ci">'+c.icon+'</div><span>'+esc(c.name)+'</span><div class="x" data-del="'+c.id+'">✕</div></div>';
+      return '<div class="cm-row"><div class="ci">'+catIcon(c.id)+'</div><span>'+esc(c.name)+'</span><div class="x" data-del="'+c.id+'">✕</div></div>';
     }).join('') || '<div style="padding:22px;text-align:center;color:#C3B6A3;font-size:13px">还没有分类</div>';
     Array.prototype.forEach.call(document.querySelectorAll('#cmList .x'),function(el){
       el.onclick=function(){
