@@ -74,3 +74,17 @@ docs/
 ├── icon-192.png
 └── icon-512.png
 ```
+
+## 第三方资源与许可
+
+本项目的分类图标来自 **Lucide Icons**，采用 ISC + MIT 双许可。
+
+> Lucide Icons — Copyright (c) 2026 Lucide Icons and Contributors
+> ISC License: Permission to use, copy, modify, and/or distribute this software
+> for any purpose with or without fee is hereby granted, provided that the above
+> copyright notice and this permission notice appear in all copies.
+>
+> 部分图标源自 Feather（Copyright (c) 2013-present Cole Bemis），MIT License。
+
+图标以 SVG path 形式内联在 `app.js` 的 `CAT_ICON_SVG` 与 `SET_ICON_SVG` 中，
+未做视觉修改，仅将 `stroke-width` 由 2 调整为 1.75 以适配界面。
