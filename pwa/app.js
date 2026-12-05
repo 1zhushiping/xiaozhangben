@@ -2,7 +2,20 @@
 'use strict';
 
 var KEY = 'xiaozhangben.paper.v1';
-var PALETTE = ['#2BC48A','#E0A340','#D9745F','#7FA8D9','#A78BD6','#8FBF6A','#E29BB0','#C9A227','#6FBFC4','#B08B6A'];
+/* nosh 风格：低饱和、暖、相邻色不打架
+   每个色 = [描边深色, 填充浅色]，成对使用才协调 */
+var PALETTE = [
+  ['#C87A38','#FDEDDF'],  /* 胡萝卜橙 */
+  ['#5B87A3','#E4EFF5'],  /* 雾蓝 */
+  ['#A8688A','#F5E4EC'],  /* 藕粉 */
+  ['#7B6BA8','#EDE7F6'],  /* 藤紫 */
+  ['#6E8B5A','#EEF3E8'],  /* 鼠尾草绿 */
+  ['#B58A3C','#FBF0DC'],  /* 麦黄 */
+  ['#4F9A96','#E2F1EF'],  /* 青绿 */
+  ['#A0724F','#F5E8DC'],  /* 烤面包棕 */
+  ['#C0685F','#FBEAE7'],  /* 陶土红 */
+  ['#7D8794','#EDF0F3']   /* 灰蓝（兜底） */
+];
 
 var DEFAULT_CATS = {
   expense:[{id:'e1',name:'餐饮',icon:'🍜'},{id:'e2',name:'交通',icon:'🚇'},{id:'e3',name:'购物',icon:'🛍'},{id:'e4',name:'娱乐',icon:'🎬'},{id:'e5',name:'居住',icon:'🏠'},{id:'e6',name:'医疗',icon:'💊'},{id:'e7',name:'学习',icon:'📖'},{id:'e8',name:'人情',icon:'🎁'},{id:'e9',name:'通讯',icon:'📮'},{id:'e10',name:'其他',icon:'📌'}],
@@ -45,6 +58,22 @@ function catIcon(catId, cls){
     + ' stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">'
     + inner + '</svg>';
 }
+/* 底部标签栏图标（Lucide） */
+var TAB_ICON = {
+  tabDetail: "<path d=\"M3 5h.01\" />\n  <path d=\"M3 12h.01\" />\n  <path d=\"M3 19h.01\" />\n  <path d=\"M8 5h13\" />\n  <path d=\"M8 12h13\" />\n  <path d=\"M8 19h13\" />",
+  tabChart: "<path d=\"M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z\" />\n  <path d=\"M21.21 15.89A10 10 0 1 1 8 2.83\" />",
+  tabAdd: "<path d=\"M5 12h14\" />\n  <path d=\"M12 5v14\" />",
+  tabMine: "<path d=\"M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2\" />\n  <circle cx=\"12\" cy=\"7\" r=\"4\" />",
+};
+
+function tabIcon(key){
+  var inner = TAB_ICON[key];
+  if(!inner) return '';
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"'
+    + ' stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'
+    + inner + '</svg>';
+}
+
 
 /* 设置项图标（同样来自 Lucide） */
 var SET_ICON_SVG = {
@@ -113,13 +142,9 @@ function fmtShort(c){
 }
 function catById(t,id){ var a=S.cats[t]||[]; for(var i=0;i<a.length;i++) if(a[i].id===id) return a[i]; return {id:id,name:'已删除',icon:'❓'}; }
 function catIdx(t,id){ var a=S.cats[t]||[]; for(var i=0;i<a.length;i++) if(a[i].id===id) return i; return 0; }
-function catColor(t,id){ return PALETTE[catIdx(t,id)%PALETTE.length]; }
-function catBg(t,id){
-  var col = catColor(t,id);
-  var h = col.replace('#','');
-  var r=parseInt(h.slice(0,2),16),g=parseInt(h.slice(2,4),16),b=parseInt(h.slice(4,6),16);
-  return 'rgba('+r+','+g+','+b+',.13)';
-}
+function catPal(t,id){ return PALETTE[catIdx(t,id)%PALETTE.length]; }
+function catColor(t,id){ return catPal(t,id)[0]; }   /* 描边/条形深色 */
+function catBg(t,id){ return catPal(t,id)[1]; }      /* 图标底浅色 */
 function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function weekday(ds){ var p=ds.split('-'); var d=new Date(+p[0],+p[1]-1,+p[2]); return '星期'+'日一二三四五六'.charAt(d.getDay()); }
 function dayLabel(ds){
@@ -183,7 +208,7 @@ function renderDetail(){
         var sign = r.type==='expense' ? '-' : (r.type==='income' ? '+' : '');
         var cls = r.type==='expense' ? '' : (r.type==='income' ? ' inc' : ' non');
         html+='<div class="row" data-id="'+r.id+'">'
-          + '<div class="ico" style="background:'+catBg(r.type,r.catId)+'">'+catIcon(r.catId)+'</div>'
+          + '<div class="ico" style="background:'+catBg(r.type,r.catId)+';color:'+catColor(r.type,r.catId)+'">'+catIcon(r.catId)+'</div>'
           + '<div class="rmain"><div class="rname">'+esc(c.name)+'</div>'
           + '<div class="rnote">'+(r.note?esc(r.note):(r.type==='none'?'不计入收支':'&nbsp;'))+'</div></div>'
           + '<div class="ramt'+cls+'">'+sign+'¥'+fmt(r.amount)+'</div></div>';
@@ -276,7 +301,7 @@ function renderChart(){
     var c=catById(t,id), col=catColor(t,id);
     var pct=Math.round(agg[id]/shownTotal*100);
     var barW=Math.max(4, Math.round(agg[id]/topAmount*100));
-    html+='<div class="rank-row"><div class="ico" style="background:'+catBg(t,id)+'">'+catIcon(id)+'</div>'
+    html+='<div class="rank-row"><div class="ico" style="background:'+catBg(t,id)+';color:'+catColor(t,id)+'">'+catIcon(id)+'</div>'
       + '<div class="bar-wrap"><div class="bar-top"><div><span class="n">'+esc(c.name)+'</span><span class="p">'+pct+'%</span></div>'
       + '<span class="a">¥'+fmt(agg[id])+'</span></div>'
       + '<div class="bar-bg"><div class="bar-fg" style="width:'+barW+'%;background:'+col+'"></div></div></div></div>';
@@ -293,7 +318,7 @@ function renderChart(){
     /* 6 个标签在窄屏会挤，隔一个显示 */
     var lb = (i % 2 === 0 || m === ym) ? (+m.split('-')[1])+'月' : '';
     html+='<div class="tcol"><div class="tv">'+(vals[i]?fmtShort(vals[i]):'')+'</div>'
-      + '<div class="tb'+(m===ym?' now':'')+'" style="height:'+h+'px"></div>'
+      + '<div class="tbar'+(m===ym?' now':'')+'" style="height:'+h+'px"></div>'
       + '<div class="tl">'+lb+'</div></div>';
   });
   html+='</div></div>';
@@ -366,6 +391,7 @@ function renderMine(){
 
   html+='<div class="mine-list paper-card">'
     + '<div class="mi"><div class="mic">'+setIcon('storage')+'</div><div class="mit">数据存储</div><div class="miv">仅本机</div></div>'
+    + '<div class="mi" id="viewDesigns"><div class="mic">'+setIcon('about')+'</div><div class="mit">看看新版配色</div><div class="miv">预览 →</div></div>'
     + '<div class="mi"><div class="mic">'+setIcon('about')+'</div><div class="mit">小账本</div><div class="miv">v1.0</div></div>'
     + '</div>';
 
@@ -379,6 +405,9 @@ function renderMine(){
   document.getElementById('importWx').onclick=openImport;
   document.getElementById('exportCsv').onclick=exportCsv;
   document.getElementById('clearAll').onclick=clearAll;
+  /* 配色预览入口（临时保留，定稿后可删） */
+  var vd=document.getElementById('viewDesigns');
+  if(vd) vd.onclick=function(){ location.href='preview/nosh.html'; };
 }
 
 var topbar=document.getElementById('topbar');
@@ -398,6 +427,19 @@ function render(){
 
 document.getElementById('mPrev').onclick=function(){ UI.cursorMonth=monthAdd(UI.cursorMonth,-1); render(); };
 document.getElementById('mNext').onclick=function(){ var n=monthAdd(UI.cursorMonth,1); if(n>curMonth()) return; UI.cursorMonth=n; render(); };
+
+/* 底部标签栏图标：用 SVG，替换掉 emoji（跨平台一致） */
+(function(){
+  var map = { detail:'tabDetail', chart:'tabChart', mine:'tabMine' };
+  Array.prototype.forEach.call(document.querySelectorAll('.tb[data-tab]'),function(el){
+    var key = map[el.getAttribute('data-tab')];
+    var i = el.querySelector('.i');
+    if(i && key) i.innerHTML = tabIcon(key);
+  });
+  var addI = document.querySelector('.tb.add .i');
+  if(addI) addI.innerHTML = tabIcon('tabAdd');
+})();
+
 Array.prototype.forEach.call(document.querySelectorAll('.tb[data-tab]'),function(el){
   el.onclick=function(){ UI.tab=el.getAttribute('data-tab'); render(); };
 });
@@ -445,7 +487,7 @@ function refreshCats(){
   if(!E.catId && arr.length) E.catId=arr[0].id;
   box.innerHTML=arr.map(function(c,i){
     var on=c.id===E.catId?' on':'';
-    return '<div class="cat'+on+'" data-cid="'+c.id+'"><div class="ci">'+catIcon(c.id)+'</div><div class="cn">'+esc(c.name)+'</div></div>';
+    return '<div class="cat'+on+'" data-cid="'+c.id+'"><div class="ci" style="color:'+catColor(E.type,c.id)+'">'+catIcon(c.id)+'</div><div class="cn">'+esc(c.name)+'</div></div>';
   }).join('');
   Array.prototype.forEach.call(box.querySelectorAll('.cat'),function(el){
     el.onclick=function(){ E.catId=el.getAttribute('data-cid'); refreshCats(); };
@@ -687,7 +729,7 @@ function openCats(){
   function paint(){
     var arr=S.cats[cmType];
     document.getElementById('cmList').innerHTML=arr.map(function(c){
-      return '<div class="cm-row"><div class="ci">'+catIcon(c.id)+'</div><span>'+esc(c.name)+'</span><div class="x" data-del="'+c.id+'">✕</div></div>';
+      return '<div class="cm-row"><div class="ci" style="color:'+catColor(cmType,c.id)+'">'+catIcon(c.id)+'</div><span>'+esc(c.name)+'</span><div class="x" data-del="'+c.id+'">✕</div></div>';
     }).join('') || '<div style="padding:22px;text-align:center;color:#C3B6A3;font-size:13px">还没有分类</div>';
     Array.prototype.forEach.call(document.querySelectorAll('#cmList .x'),function(el){
       el.onclick=function(){
