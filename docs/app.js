@@ -158,35 +158,68 @@ function renderChart(){
 
   var agg={},order=[];
   list.forEach(function(r){ if(!agg[r.catId]){agg[r.catId]=0;order.push(r.catId);} agg[r.catId]+=r.amount; });
+
+  /* 临时排除某些分类：点图例可以排除/恢复，只看日常消费时很有用
+     （比如房租占一半，排除掉才看得清其他开销） */
+  if(!UI.excluded) UI.excluded = {};
+  var excluded = UI.excluded[t] || {};
+  var origTotal = total;                       /* 排除前的总额，用于显示「已排除」提示 */
+  var visibleOrder = order.filter(function(id){ return !excluded[id]; });
+  var visibleTotal = 0;
+  visibleOrder.forEach(function(id){ visibleTotal += agg[id]; });
+
+  /* 全被排除了就退回显示全部，避免出现空图 */
+  if(visibleOrder.length === 0){
+    UI.excluded[t] = {};
+    excluded = {};
+    visibleOrder = order.slice();
+    visibleTotal = total;
+  }
+  var shownTotal = visibleTotal;
+
   order.sort(function(a,b){ return agg[b]-agg[a]; });
+  visibleOrder.sort(function(a,b){ return agg[b]-agg[a]; });
 
   var R=54, C=2*Math.PI*R, acc=0, segs='';
-  order.forEach(function(id){
-    var len=(agg[id]/total)*C, col=catColor(t,id);
+  visibleOrder.forEach(function(id){
+    var len=(agg[id]/shownTotal)*C, col=catColor(t,id);
     segs+='<circle cx="79" cy="79" r="'+R+'" fill="none" stroke="'+col+'" stroke-width="18" '
       + 'stroke-dasharray="'+Math.max(len-2.4,0.6)+' '+(C-len+2.4)+'" stroke-dashoffset="'+(-acc)+'" '
       + 'transform="rotate(-90 79 79)"></circle>';
     acc+=len;
   });
+
+  var hasExcluded = order.some(function(id){ return excluded[id]; });
   html+='<div class="card paper-card"><div class="chart-wrap"><div class="donut">'
     + '<svg width="158" height="158" viewBox="0 0 158 158">'
     + '<circle cx="79" cy="79" r="'+R+'" fill="none" stroke="#F0E7D5" stroke-width="18"></circle>'
     + segs + '</svg>'
-    + '<div class="donut-c"><div class="l">'+TYPE_LABEL[t]+'合计</div><div class="v">¥'+fmt(total)+'</div></div></div>'
+    + '<div class="donut-c"><div class="l">'+TYPE_LABEL[t]+'合计</div>'
+    + '<div class="v">¥'+fmt(shownTotal)+'</div>'
+    + '</div></div>'
     + '<div class="legend">';
-  order.slice(0,5).forEach(function(id){
-    html+='<div class="lg"><i style="background:'+catColor(t,id)+'"></i><span>'+esc(catById(t,id).name)+'</span>'
-      + '<b>'+Math.round(agg[id]/total*100)+'%</b></div>';
+  /* 图例全部可点（不只前 5 个），点了就排除 */
+  order.forEach(function(id){
+    var isOff = !!excluded[id];
+    html+='<div class="lg lg-tap'+(isOff?' off':'')+'" data-cat="'+id+'">'
+      + '<i style="background:'+(isOff?'#DDD2BF':catColor(t,id))+'"></i>'
+      + '<span>'+esc(catById(t,id).name)+'</span>'
+      + '<b>'+(isOff?'已排除':Math.round(agg[id]/shownTotal*100)+'%')+'</b></div>';
   });
-  if(order.length>5) html+='<div class="lg"><i style="background:#DDD2BF"></i><span>其他 '+(order.length-5)+' 类</span><b>·</b></div>';
-  html+='</div></div></div>';
+  html+='</div></div>'
+    + (hasExcluded
+        ? '<div class="excl-tip" style="text-align:center;font-size:10px;color:var(--ink3);padding:0 18px 10px">'
+          + '已排除 ' + order.filter(function(id){return excluded[id];}).length + ' 类'
+          + '（原 ¥' + fmt(origTotal) + '）· 点图例可恢复</div>'
+        : '')
+    + '</div>';
 
   html+='<div class="card paper-card"><div class="card-t"><h4>分类排行</h4><span>共 '+list.length+' 笔</span></div><div class="rank">';
-  var topAmount = agg[order[0]] || 1;   /* 排行条按最大值归一化，最长的那条占满 */
-  order.forEach(function(id){
+  var topAmount = agg[visibleOrder[0]] || 1;
+  visibleOrder.forEach(function(id){
     var c=catById(t,id), col=catColor(t,id);
-    var pct=Math.round(agg[id]/total*100);          /* 占比：给右边百分比用 */
-    var barW=Math.max(4, Math.round(agg[id]/topAmount*100));  /* 条长：相对最大值 */
+    var pct=Math.round(agg[id]/shownTotal*100);
+    var barW=Math.max(4, Math.round(agg[id]/topAmount*100));
     html+='<div class="rank-row"><div class="ico" style="background:'+catBg(t,id)+'">'+c.icon+'</div>'
       + '<div class="bar-wrap"><div class="bar-top"><div><span class="n">'+esc(c.name)+'</span><span class="p">'+pct+'%</span></div>'
       + '<span class="a">¥'+fmt(agg[id])+'</span></div>'
@@ -215,6 +248,19 @@ function renderChart(){
 function bindSeg(){
   Array.prototype.forEach.call(document.querySelectorAll('[data-ct]'),function(el){
     el.onclick=function(){ UI.chartType=el.getAttribute('data-ct'); renderChart(); };
+  });
+
+  /* 图例点击：临时排除/恢复该分类 */
+  Array.prototype.forEach.call(document.querySelectorAll('.lg-tap'),function(el){
+    el.onclick=function(){
+      var t = UI.chartType;   /* 与 renderChart 里的取值方式保持一致 */
+      var id = el.getAttribute('data-cat');
+      if(!UI.excluded) UI.excluded = {};
+      if(!UI.excluded[t]) UI.excluded[t] = {};
+      if(UI.excluded[t][id]) delete UI.excluded[t][id];
+      else UI.excluded[t][id] = 1;
+      renderChart();
+    };
   });
 }
 
@@ -641,13 +687,60 @@ function parseCsvLine(line){
   return out;
 }
 
-/* 解析金额：去 ¥、逗号、空格 */
+/* 解析金额 → 返回「分」
+   必须兼容多种格式，否则海外账单会错 100~1000 倍：
+     · 13.9        微信/支付宝（纯数字）
+     · 1,234.56    英美千分位（逗号分组，点小数）
+     · 1.234,56    欧元区（点分组，逗号小数）
+     · 1234,56     欧洲（逗号当小数点）
+     · 1 234.56    空格分组
+     · 1'234.56    瑞士（撇号分组）
+   判断依据：找最后一个分组符/小数符，它才是小数点。 */
 function parseMoney(s){
-  if(s===null||s===undefined) return 0;
-  var t=String(s).replace(/[¥￥,\s]/g,'').replace(/元$/,'');
-  var n=parseFloat(t);
+  if(s === null || s === undefined) return 0;
+  var t = String(s).trim()
+    .replace(/^[¥￥$€£]\s*/, '')      /* 去货币符号 */
+    .replace(/\s*元$/, '')            /* 去尾部「元」 */
+    .replace(/[ \u00A0]/g, '');       /* 去空格（含不换行空格） */
+
+  if(!t) return 0;
+
+  var negative = /^-/.test(t);
+  t = t.replace(/^-/, '');
+
+  /* 只剩数字、点、逗号、撇号才继续，否则当无效 */
+  if(!/^[\d.,']+$/.test(t)) return 0;
+
+  var lastDot = t.lastIndexOf('.');
+  var lastComma = t.lastIndexOf(',');
+  var lastApos = t.lastIndexOf("'");
+
+  if(lastComma > lastDot && lastComma > lastApos){
+    var afterComma = t.slice(lastComma + 1);
+    var commaCount = (t.match(/,/g) || []).length;
+    /* 判断逗号是小数点还是千分位：
+       · 逗号后面正好 3 位，且没有点 → 更可能是千分位（1,234 = 1234）
+         因为金额出现 3 位小数极罕见，而千分位分组必然 3 位
+       · 逗号后面 1~2 位 → 小数点（1234,56 = 1234.56）
+       · 有多个逗号且都是 3 位分组 → 千分位（1,234,567） */
+    var treatAsGrouping = (afterComma.length === 3 && lastDot === -1)
+                       || (commaCount > 1 && /^\d{3}(,\d{3})+$/.test(t));
+
+    if(treatAsGrouping){
+      t = t.replace(/,/g, '');
+    } else {
+      t = t.replace(/[.']/g, '').replace(',', '.');
+    }
+  } else {
+    /* 点或无小数分隔符 → 逗号和撇号都是分组符 */
+    t = t.replace(/[,']/g, '');
+  }
+
+  var n = parseFloat(t);
   if(isNaN(n)) return 0;
-  return Math.round(Math.abs(n)*100);
+  /* 取绝对值：收支方向由「收/支」列决定，金额本身始终是正数。
+     这样即使某些账单用负数表示支出，也不会把统计搞乱。 */
+  return Math.round(Math.abs(n) * 100);
 }
 
 /* ============================================================
