@@ -100,3 +100,4 @@ docs/
 | `ART-RESOURCES.md` | 图标与美术资源库 |
 | `DESIGN-REVIEW.md` | 排版量化诊断与改进方向 |
 | `SMART-CATEGORY.md` | 智能分类规则说明 |
+| `INSTALL.md` | ⚠️ **已过时**（原生侧载方案，与当前 PWA 无关） |
